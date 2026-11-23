@@ -1,0 +1,7 @@
+# Dépendances du projet (versions installées et testées, Python 3.12, Windows)
+# Pour PyTorch version CPU (plus légère) :
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2

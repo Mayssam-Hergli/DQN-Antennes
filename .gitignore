@@ -1,0 +1,26 @@
+# Environnement virtuel
+.venv/
+venv/
+
+# Caches Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Fichiers générés (matrices, modèles, figures, résultats)
+*.npy
+*.mat
+*.npz
+*.pth
+*.png
+dqn_*.json
+dqn_*.txt
+resultats*.txt
+
+# Remarque : les données du professeur (prof/*.npy, *.mat, *.npz, *.pth) restent
+# sur le disque mais ne sont pas versionnées (règle : pas de fichiers générés dans git).
+
+# Divers
+.DS_Store
+Thumbs.db
+.claude/settings.local.json
