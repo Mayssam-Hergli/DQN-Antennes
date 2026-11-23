@@ -131,8 +131,8 @@ Write it for a third-year engineering student who knows Python but is new to RL.
 ## 10. Modules and status
 | Module | Content | Status |
 |---|---|---|
-| 0 | Repo skeleton, README, requirements, .gitignore, JOURNAL, EXPLICATIONS (intro: RL in plain words) | ☐ |
-| 1 | The environment: physics + `EnvReseauAntennes` (reset, step, reward) + checks | ☐ |
+| 0 | Repo skeleton, README, requirements, .gitignore, JOURNAL, EXPLICATIONS (intro: RL in plain words) | ☑ |
+| 1 | The environment: physics + `EnvReseauAntennes` (reset, step, reward) + checks | ☑ |
 | 2 | `cas_test_RL.py`: test cases + exhaustive optimum + random and greedy references | ☐ |
 | 3 | `DQN_training.py`: Q-network, replay buffer, ε-greedy, target network, training curves | ☐ |
 | 4 | `test_model_DQN.py`: DQN vs optimum vs random vs greedy, figures, results | ☐ |

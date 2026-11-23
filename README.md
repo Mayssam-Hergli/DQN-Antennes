@@ -37,3 +37,9 @@ python -m venv .venv
 
 ## Comment lancer
 *(À compléter au fil des modules.)*
+
+Vérifications de développement (dossier `outils/`) :
+```powershell
+.\.venv\Scripts\python.exe outils\verifier_env.py            # tests de l'environnement (≈ 2 s)
+.\.venv\Scripts\python.exe outils\verifier_blocs_communs.py  # copies des blocs communs identiques
+```
