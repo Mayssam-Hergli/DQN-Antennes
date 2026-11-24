@@ -134,7 +134,7 @@ def mesurer(archi, theta0_deg):
 # ===== FIN BLOC COMMUN =====
 
 
-# ===== BLOC COMMUN : environnement — identique dans env_antennes.py, cas_test_RL.py, DQN_training.py, test_model_DQN.py — ne pas modifier ici seul =====
+# ===== BLOC COMMUN : environnement — identique dans env_antennes.py, DQN_training.py, test_model_DQN.py — ne pas modifier ici seul =====
 class EnvReseauAntennes:
     """Environnement d'apprentissage par renforcement : « déplacer des éléments entre les anneaux pour baisser le SSL ».
 

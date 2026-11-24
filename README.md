@@ -42,6 +42,7 @@ Depuis le dossier `livrable/`, dans l'ordre :
 ```powershell
 cd livrable
 ..\.venv\Scripts\python.exe cas_test_RL.py      # 1. cas de test + optimum exhaustif + références (≈ 6 min)
+..\.venv\Scripts\python.exe DQN_training.py     # 2. entraînement de l'agent DQN (≈ 5 à 12 min selon l'ordinateur)
 ```
 
 Vérifications de développement (dossier `outils/`) :
@@ -49,4 +50,5 @@ Vérifications de développement (dossier `outils/`) :
 .\.venv\Scripts\python.exe outils\verifier_env.py            # tests de l'environnement (≈ 2 s)
 .\.venv\Scripts\python.exe outils\verifier_blocs_communs.py  # copies des blocs communs identiques
 .\.venv\Scripts\python.exe outils\verifier_cas_test.py      # contrôle des fichiers de cas_test_RL.py (≈ 8 s)
+.\.venv\Scripts\python.exe outils\verifier_entrainement_DQN.py  # contrôle de l'entraînement DQN (≈ 25 s)
 ```

@@ -391,3 +391,170 @@ références jamais meilleures que l'optimum, cas du cours cohérent, fichiers `
 3. **Comment vérifier que l'optimum enregistré est correct ?** — On re-mesure l'architecture enregistrée avec le code du professeur : on retrouve le même SSL à 10⁻⁹ près.
 4. **Une référence peut-elle battre l'optimum ?** — Non, c'est impossible ; le test c le vérifie sur les 100 cas, et un échec révélerait un bug.
 5. **Pourquoi comparer .npy et .mat ?** — Le professeur demande les deux formats ; on vérifie qu'ils contiennent exactement la même chose.
+
+---
+
+## Module 3 : l'entraînement du DQN
+
+Deux fichiers : `livrable/DQN_training.py` (script livré, le deuxième à lancer) et `outils/verifier_entrainement_DQN.py` (contrôles).
+
+### Fichier `livrable/DQN_training.py`
+
+#### À quoi sert ce fichier
+Il **entraîne** l'agent : pendant 3000 épisodes, l'agent joue sur des problèmes (θ0, N_tot) tirés au hasard, mémorise ce qui s'est passé
+et corrige son réseau Q pour mieux prédire « combien de dB je vais gagner si je joue ce déplacement ».
+Tous les 250 épisodes, il est noté sur 20 problèmes de **validation**, et le meilleur réseau est enregistré dans `dqn_model.pth`. Durée mesurée : 4,8 min lors de la première exécution, 11,8 min lors de la seconde (ordinateur occupé par d'autres programmes) ; les résultats sont identiques.
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–28 | Imports, bandeau « NOUVELLE EXÉCUTION », liste des fichiers produits. |
+| 30–67 | **Bloc des hyperparamètres**, tous commentés (problème, réseau, apprentissage, validation, options du module 5). |
+| 69–73 | Graines 46 (random, NumPy, PyTorch) ; un seul thread CPU ; dossier du script. |
+| 76–194 | BLOCS COMMUNS `parametres_physiques`, `calcul_AF_performance_metrics` (code du professeur, mot pour mot) et `mesurer`. |
+| 197–331 | BLOC COMMUN `environnement` : la classe `EnvReseauAntennes` du module 1. |
+| 334–368 | BLOC COMMUN `reseau_Q` : la classe `ReseauQ` (9 → 128 → 128 → 20), le masque des actions valides calculé depuis l'état, et `action_gloutonne` (argmax de Q). |
+| 371–389 | BLOC COMMUN `evaluation_agent` : `evaluer_politique` joue une politique depuis R départs et garde la meilleure architecture vue (servira aussi au test). |
+| 392–420 | `MemoireRejeu` : la mémoire de rejeu (tableaux circulaires, tirage d'un batch au hasard). |
+| 423–427 | `valeur_epsilon` : le calendrier d'exploration. |
+| 429–431 | `cible_bellman` : r + γ·(1 − fini)·max Q(s′, a′). |
+| 433–446 | `q_suivant_max` : max_a′ Q_cible(s′, a′), ou la variante Double DQN si l'option est activée. |
+| 448–458 | `etape_apprentissage` : un pas de gradient (batch, perte de Huber, coupure du gradient, Adam). |
+| 460–464 | `action_aleatoire` : l'action d'exploration. |
+| 467–485 | Les 20 problèmes de validation fixes (graine 47) avec leurs 8 départs, et `score_validation`. |
+| 487–517 | Création de l'environnement, du réseau Q, du réseau cible, d'Adam et de la mémoire ; fonction `valider` (score + sauvegarde du meilleur modèle). |
+| 519–556 | **Boucle d'entraînement** : ε-greedy → coup → mémoire → apprentissage → synchronisation de la cible ; suivi tous les 50 épisodes, validation tous les 250. |
+| 559–582 | Enregistrement de `dqn_courbes`, `dqn_validation` (.npy et .mat) et de `dqn_config.json`. |
+| 585–630 | Figure `dqn_courbes_entrainement.png` (savefig). |
+| 633–644 | Résumé en français, puis `plt.show()`. |
+
+#### Les notions
+- **Réseau Q** : un réseau de neurones qui reçoit l'état (9 nombres) et renvoie **20 nombres**, un par déplacement possible.
+  *Exemple : pour `[6,6,6,5,5]` à θ0 = 112,36°, la sortie n° 3 (« 1→5 ») vaut peut-être 2,1 et la sortie n° 16 (« 5→1 ») −0,4 : l'agent jouera plutôt 1→5.*
+- **Valeur Q** : Q(s, a) = la somme (actualisée) des récompenses qu'on peut espérer en jouant a dans l'état s, puis en jouant bien.
+  Comme une récompense = une baisse du SSL, *Q(s, a) ≈ « de combien de dB le SSL va encore baisser si je commence par ce déplacement »*.
+- **Cible de Bellman** : on ne connaît pas la vraie valeur Q, mais on sait qu'elle doit vérifier
+  `Q(s, a) = r + γ · max_a′ Q(s′, a′)` : « ce que je gagne maintenant + ce que je pourrai gagner ensuite ».
+  *Exemple : le coup 2→4 fait passer le SSL de −12,0 à −13,5 dB (r = +1,5) et, depuis la nouvelle architecture, le réseau cible estime qu'on peut
+  encore gagner 2 dB : cible = 1,5 + 0,9 × 2 = 3,3.* On pousse Q(s, 2→4) vers 3,3. **Au dernier coup (fini = 1), il n'y a pas de futur : cible = r.**
+- **γ (gamma) = 0,9** : le poids d'une récompense future. Une récompense obtenue k coups plus tard compte 0,9ᵏ :
+  0,9 après 1 coup, 0,59 après 5, 0,35 après 10, **0,12 après 20**. L'horizon effectif est d'environ 1/(1 − γ) = **10 coups** :
+  l'agent cherche une amélioration sur une dizaine de coups, pas seulement au coup suivant (γ = 0), sans compter autant un gain lointain et incertain.
+- **ε-greedy** : avec la probabilité ε on joue **au hasard** (exploration), sinon on joue l'action de plus grand Q (exploitation).
+  ε passe de 1,0 à 0,05 sur les 70 % premiers pas (42 000 pas = épisode 2100), puis reste à 0,05.
+  *Au début, l'agent ne sait rien : il essaie des déplacements au hasard. À la fin, il joue presque toujours le déplacement qu'il croit le meilleur.*
+- **Mémoire de rejeu** (*replay buffer*) : on garde les 50 000 dernières transitions (s, a, r, s′, fini) ≈ les 2500 derniers épisodes, et chaque pas d'apprentissage
+  utilise **64 transitions tirées au hasard** dans cette mémoire. *Sans elle, le réseau n'apprendrait que sur les 20 coups du problème en cours
+  (par exemple θ0 = 30°, N_tot = 12) et oublierait les autres ; avec elle, un même batch mélange des dizaines de problèmes différents.*
+- **Réseau cible** : une copie du réseau Q, **figée** pendant 500 pas (25 épisodes), qui sert uniquement à calculer max Q(s′, a′) dans la cible.
+  Sans elle, la cible bougerait à chaque pas en même temps que le réseau qui la poursuit (« un chien qui court après sa queue »).
+- **Perte de Huber** : l'erreur entre Q(s, a) et la cible est pénalisée comme un carré quand elle est petite (< 1) et comme une valeur absolue
+  quand elle est grande. *Certains coups changent le SSL de 10 dB ou plus (par exemple vers −51 dB près de θ0 = 0°) : avec un carré, une seule
+  erreur de 10 donnerait un gradient 10 fois plus fort que les autres et déstabiliserait le réseau.*
+- **Échauffement** (*warm-up*) : aucun apprentissage avant 1000 transitions (50 épisodes), pour que les premiers batchs ne soient pas tirés
+  dans une mémoire minuscule (toujours les mêmes transitions).
+- **Coupure du gradient** (*gradient clipping*) : si la norme du gradient dépasse 10, on la ramène à 10. Ceinture de sécurité contre une mise à jour géante.
+- **Adam, lr = 10⁻³** : l'algorithme de descente de gradient (le même que pour le FFNN du cours) et la taille de ses pas.
+- **Validation** : 20 problèmes **fixes** (graine 47), chacun avec 8 départs fixes, joués avec ε = 0. Comme les problèmes et les départs ne changent jamais,
+  deux scores de validation sont directement comparables.
+- **Test** : les 100 cas de `cas_test_RL.py`. Ils ne servent **qu'au module 4**, une seule fois, pour la note finale.
+
+#### Les choix et pourquoi
+- **On s'entraîne sur des problèmes tirés au hasard, pas sur les cas de test.** Le but est un agent qui sait améliorer **n'importe quel** problème.
+  S'il s'entraînait sur les 100 cas de test, il pourrait apprendre leurs réponses par cœur, et sa note sur ces cas ne dirait rien de sa capacité à
+  traiter un nouveau problème (c'est le sur-apprentissage, comme un étudiant qui apprend par cœur le corrigé de l'examen).
+- **Validation ≠ test.** On choisit le meilleur réseau (parmi les 13 validations) sur la validation. Si on le choisissait sur le test,
+  on choisirait le réseau qui a eu de la chance sur ces 100 cas, et la note de test serait trop optimiste. La graine 47 ≠ 46 et le contrôle f garantissent
+  qu'aucun problème de validation n'est un cas de test.
+- **Validation aussi avant l'entraînement (épisode 0)** : c'est le score d'un réseau aux poids aléatoires ; il montre ce que l'entraînement apporte.
+- **fini = 1 au 20ᵉ coup** : c'est cohérent parce que l'état contient la fraction de coups restants ; l'agent « sait » que c'est le dernier coup.
+- **Le masque d'actions est calculé à partir de l'état** (N = 10 × les 5 premiers nombres) : il n'y a rien de plus à stocker dans la mémoire.
+  Il n'est utilisé que si `MASQUE_ACTIONS = True` (module 5) ; ici, les actions invalides sont seulement pénalisées (−0,1), comme demandé.
+- **`DOUBLE_DQN` et `MASQUE_ACTIONS` sont codés mais désactivés** : au module 5, on les activera **un par un** pour mesurer leur effet.
+- **Un seul thread CPU** : mesuré sur 100 épisodes, 36 s au lieu de 66 s avec le réglage par défaut. Pour un réseau de 20 372 paramètres,
+  répartir le calcul sur plusieurs cœurs coûte plus cher que le calcul lui-même.
+- **Coût** : un pas d'apprentissage (batch de 64 + Adam) coûte ≈ 3,5 ms, une évaluation du SSL ≈ 0,8 ms. Sur 60 000 pas, l'entraînement a demandé 38 347 vraies évaluations du SSL (le cache et les actions invalides évitent les autres).
+- **Pourquoi 3000 épisodes** : c'est le point de départ demandé ; chronométré avant le lancement (≈ 13 min prévues). La durée réelle (4,8 à 11,8 min selon la charge de l'ordinateur) reste sous la limite de 15 min.
+
+#### Comment lire les courbes (`dqn_courbes_entrainement.png`)
+- **Récompense totale par épisode** = SSL de départ − SSL **final** (moins 0,1 par action invalide). Négative au début (le hasard dégrade souvent
+  une architecture et gaspille des coups en actions invalides) ; elle doit **monter** et devenir positive quand l'agent apprend à faire baisser le SSL.
+  Chaque épisode est un problème différent : la courbe brute est très bruitée, on lit la **moyenne glissante**.
+- **Meilleur SSL vu par épisode** : doit **descendre**. Il dépend beaucoup du problème tiré (certains θ0 permettent −40 dB, d'autres −12 dB), d'où le bruit.
+- **Validation** : la courbe la plus fiable (mêmes problèmes à chaque fois, ε = 0). Plus bas = mieux. Le point orange = modèle retenu.
+- **Perte de Huber** : en RL elle ne baisse **pas** forcément jusqu'à zéro, car la cible bouge (nouvelles transitions, réseau cible mis à jour). Elle sert surtout
+  à détecter un problème (explosion vers de très grandes valeurs, ou NaN).
+- **ε** : droite de 1,0 à 0,05 jusqu'à l'épisode 2100, puis plat. Elle aide à lire les autres courbes : tant que ε est grand, les résultats reflètent surtout le hasard.
+
+#### Résultats (exécution réelle, 3000 épisodes)
+| Mesure | Valeur |
+|---|---|
+| Durée | 4,8 min (1ʳᵉ exécution) et 11,8 min (2ᵉ exécution, ordinateur chargé par d'autres programmes) ; résultats **identiques** à l'octet près |
+| Pas / évaluations du SSL pendant l'entraînement | 60 000 pas, 38 347 vraies évaluations |
+| Validation avant entraînement (poids aléatoires) | −14,69 dB |
+| Validation du modèle retenu (épisode 3000) | **−19,32 dB** |
+
+| Épisodes | Récompense moyenne | Meilleur SSL moyen | Perte moyenne |
+|---|---|---|---|
+| 1–100 | +0,03 dB | −12,25 dB | 0,860 |
+| 1001–1100 | +2,19 dB | −14,03 dB | 0,137 |
+| 2001–2100 | +5,08 dB | −15,13 dB | 0,138 |
+| 2901–3000 | +6,41 dB | −15,98 dB | 0,121 |
+
+- **Courbe de validation** (épisodes 0, 250, …, 3000) : −14,69 ; −15,57 ; −16,62 ; −18,03 ; −17,82 ; −17,24 ; −17,16 ; −18,11 ; −18,35 ; −18,05 ; −18,16 ; −18,71 ; **−19,32** dB.
+  Forte baisse jusqu'à l'épisode 750, un palier bruité pendant la décroissance d'ε, puis une nouvelle baisse quand ε est au minimum.
+  Le meilleur score est le **dernier** : la courbe descend encore, donc plus d'épisodes pourraient aider (à mesurer au module 5).
+- **Agent entraîné vs agent aléatoire** (mêmes 20 problèmes, mêmes 8 départs, 20 coups) : **−19,32 dB contre −16,18 dB** ; le DQN est meilleur sur 16 problèmes,
+  égal sur 1, moins bon sur 3. Il utilise en moyenne **76 évaluations** du SSL contre 118 pour l'agent aléatoire.
+- **Point faible observé : 55 % des coups de l'agent entraîné sont des actions invalides.** L'agent améliore le SSL pendant ≈ 9 coups (médiane du coup
+  où le meilleur SSL est atteint), puis rejoue un coup invalide : l'état ne change presque pas (seule la fraction de coups restants bouge), donc l'argmax
+  reste souvent le même. Les coups restants sont perdus (mais gratuits : aucune évaluation). C'est la motivation directe de l'option `MASQUE_ACTIONS` du module 5.
+
+#### Questions probables du professeur
+1. **Que calcule exactement votre réseau ?** — 20 nombres : pour chaque déplacement i→j, une estimation de la baisse future du SSL (en dB, actualisée) si on le joue maintenant.
+2. **D'où viennent les « bonnes réponses » pour entraîner le réseau, puisqu'il n'y a pas de dataset ?** — De la cible de Bellman, fabriquée à partir de la récompense observée et de la propre estimation (réseau cible) de l'état suivant.
+3. **Pourquoi γ = 0,9 ?** — Horizon d'environ 10 coups sur 20 : on valorise une amélioration en plusieurs coups (accepter de remonter un peu pour mieux redescendre), sans trop croire aux estimations lointaines.
+4. **Pourquoi une mémoire de rejeu ?** — Les coups successifs d'un épisode se ressemblent beaucoup ; tirer au hasard dans 50 000 transitions casse cette corrélation et réutilise chaque expérience plusieurs fois (le SSL coûte cher à calculer).
+5. **Pourquoi un réseau cible ?** — Pour que la cible ne bouge pas à chaque pas ; sans lui, l'apprentissage oscille ou diverge.
+6. **Pourquoi Huber et pas l'erreur quadratique (MSE) comme pour le FFNN ?** — Les récompenses ont parfois de très grandes valeurs ; Huber limite l'influence de ces cas.
+7. **Comment avez-vous choisi le modèle final ?** — Sur la validation (20 problèmes, graine 47), jamais sur les cas de test.
+8. **L'agent a-t-il vu les cas de test ?** — Non : il s'entraîne sur des problèmes tirés au hasard, et aucun problème de validation n'est un cas de test (contrôle f).
+9. **Pourquoi la perte ne descend-elle pas à zéro ?** — La cible change constamment ; une perte stable et petite suffit. Ce qui compte, c'est la courbe de validation.
+10. **Votre agent fait-il mieux que le hasard ?** — Oui : sur les 20 problèmes de validation, avec les mêmes départs, −19,32 dB contre −16,18 dB, et meilleur sur 16 problèmes sur 20. La comparaison avec l'optimum exact et les références à budget égal sera faite au module 4, sur les cas de test.
+
+### Fichier `outils/verifier_entrainement_DQN.py`
+
+#### À quoi sert ce fichier
+Il vérifie les briques de l'entraînement (réseau, mémoire, ε, cible de Bellman), que le modèle enregistré se recharge correctement depuis
+`dqn_config.json`, que la validation est séparée du test, et compare l'agent entraîné à un agent aléatoire. Il **extrait** le code de
+`livrable/DQN_training.py` sans relancer l'entraînement : c'est bien le code livré qui est testé. Durée : ≈ 25 s.
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–40 | Imports, affichage UTF-8, fonction `bilan`. |
+| 42–57 | Extraction du code livré : les BLOCS COMMUNS (par leurs marqueurs) et `MemoireRejeu`, `valeur_epsilon`, `cible_bellman`, `q_suivant_max` (avec le module `ast`) ; lecture de `dqn_config.json`. |
+| 59–67 | a. Sortie du réseau (64, 20) et nombre de paramètres (20 372). |
+| 69–84 | b. Mémoire de capacité 5 remplie avec 8 transitions : les 3 plus anciennes doivent avoir disparu ; formes du batch ; chaque s′ reste lié à son s. |
+| 86–95 | c. ε à 0 %, 35 %, 70 % et 100 % des pas. |
+| 97–112 | d. Cible de Bellman sur un exemple fait à la main ; `q_suivant_max` = max du réseau **cible**. |
+| 114–145 | e. Rechargement du modèle, deux parties identiques sur 3 problèmes, score de validation recalculé = score enregistré. |
+| 147–158 | f. Aucun problème de validation n'est un cas de test. |
+| 160–174 | g. Agent entraîné vs agent aléatoire sur les 20 problèmes de validation, mêmes départs (information). |
+| 176–180 | Bilan et code de sortie. |
+
+#### Les notions
+- **Agent aléatoire** : il joue un des 20 déplacements au hasard à chaque coup, depuis les mêmes 8 départs que l'agent entraîné. Même budget, même environnement : la seule différence est le « cerveau ».
+- **Reproductibilité** : avec ε = 0, la politique est déterministe ; deux parties sur le même problème doivent donner exactement la même architecture.
+
+#### Les choix et pourquoi
+- **Extraire le code au lieu de le recopier** : si le test utilisait sa propre copie de `MemoireRejeu`, il pourrait passer alors que la version livrée est fausse.
+- **Le test e recalcule tout le score de validation** et le compare à celui écrit dans `dqn_config.json` : cela prouve que `dqn_model.pth` est bien le modèle retenu, et que `dqn_config.json` suffit pour le reconstruire.
+- **Le test f signale aussi les problèmes « presque équivalents »** (même N_tot et même sin θ0 à 10⁻³ près) : d'après le module 2, ils auraient presque le même SSL.
+
+#### Questions probables du professeur
+1. **Comment savez-vous que la mémoire supprime bien les plus anciennes transitions ?** — Test b : capacité 5, 8 ajouts, il reste exactement les transitions 3 à 7.
+2. **Comment savez-vous que la cible ignore le futur au dernier coup ?** — Test d : avec fini = 1, la cible vaut exactement r (2,0), sans le terme 0,9 × 10.
+3. **Le fichier `dqn_model.pth` est-il bien le meilleur modèle de validation ?** — Oui : le test e retrouve le score enregistré à 10⁻⁹ près.
+4. **Pourquoi comparer à un agent aléatoire ?** — C'est le minimum à battre : si l'agent entraîné ne fait pas mieux que des coups au hasard, il n'a rien appris.
+5. **Peut-on relancer le test et obtenir la même chose ?** — Oui : graines fixes et politique déterministe ; le test e le vérifie.

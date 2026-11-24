@@ -62,3 +62,33 @@
   Vérifié : les cas 2 et 5 (θ0 = 114,27° / 56,35°, N_tot = 31) ont le même optimum à 10⁻⁴ dB près, alors que le HPBW change (78° / 31°).
 - Le tirage des θ0 se fait en un seul tableau de taille M : changer M change aussi les N_tot tirés (reproductible à M fixé).
 - Les deux références utilisent la même règle de comptage que l'environnement : seules les architectures distinctes comptent.
+
+## Module 3 — Entraînement DQN (2026-11-24)
+**Fait :**
+- `livrable/DQN_training.py` : blocs communs du module 1 + 2 nouveaux blocs communs `reseau_Q` (ReseauQ 9 → 128 → 128 → 20, masque des actions
+  calculé depuis l'état, action gloutonne) et `evaluation_agent` (`evaluer_politique`, réutilisé au module 4) ; `MemoireRejeu` ; boucle DQN
+  (ε-greedy, Huber, Adam, cible tous les 500 pas, échauffement 1000, gradient coupé à 10) ; validation tous les 250 épisodes sur 20 problèmes fixes
+  (graine 47, 8 départs fixes chacun) ; sauvegarde du meilleur modèle de validation ; `dqn_config.json`, `dqn_courbes`, `dqn_validation` (.npy/.mat), figure.
+- `outils/verifier_entrainement_DQN.py` : extrait le code livré (blocs + `ast`) sans relancer l'entraînement ; contrôles a à f + comparaison g.
+- En-tête du bloc `environnement` corrigé (il n'est pas dans `cas_test_RL.py`), dans toutes ses copies.
+
+**Temps :** chronométrage préalable : 1 thread CPU 36 s contre 66 s avec le réglage par défaut (100 épisodes) ; pas d'apprentissage ≈ 3,5 ms
+(Adam `foreach` testé : aucun gain) ; estimation ≈ 13 min pour 3000 épisodes. Durée réelle : **4,8 min**, puis **11,8 min** lors d'une seconde exécution
+(ordinateur chargé par d'autres programmes). Les deux exécutions donnent des sorties **identiques** (reproductibilité vérifiée).
+`verifier_entrainement_DQN.py` : ≈ 25 s.
+
+**Résultats (sortie réelle) :**
+- 20 372 paramètres ; 60 000 pas ; 38 347 évaluations du SSL.
+- Validation (SSL moyen, 20 problèmes, R = 8, ε = 0), épisodes 0 → 3000 par pas de 250 :
+  −14,69 ; −15,57 ; −16,62 ; −18,03 ; −17,82 ; −17,24 ; −17,16 ; −18,11 ; −18,35 ; −18,05 ; −18,16 ; −18,71 ; **−19,32** dB. Modèle retenu : épisode 3000.
+- Récompense moyenne (100 épisodes) : +0,03 (début) → +6,41 dB (fin) ; meilleur SSL moyen par épisode −12,25 → −15,98 dB ; perte de Huber 0,86 → 0,12.
+- Agent entraîné vs agent aléatoire (mêmes problèmes de validation et départs) : −19,32 dB contre −16,18 dB ; meilleur sur 16/20, égal 1, moins bon 3 ;
+  76 évaluations du SSL en moyenne contre 118.
+- Contrôles : 6/6 PASS ; blocs communs identiques ; `verifier_env.py` toujours 8/8.
+
+**Observations / décisions :**
+- **55 % des coups de l'agent entraîné sont invalides** (validation) : il améliore pendant ≈ 9 coups (médiane), puis rejoue un coup invalide en boucle
+  (l'état ne change presque pas). Ces coups ne coûtent aucune évaluation mais sont perdus. → candidat n° 1 du module 5 : `MASQUE_ACTIONS = True`.
+- La validation descend encore à l'épisode 3000 (meilleur score = dernier) → « plus d'épisodes » est aussi un candidat du module 5.
+- Le DQN n'utilise que 76 des 168 évaluations du budget : au module 4, comparer aussi les références au **même nombre réel** d'évaluations.
+- Un seul problème de validation est « presque équivalent » à un cas de test (N_tot = 24, sin θ0 identique à 10⁻³ près : 92,37° vs 88,98°) ; aucun n'est identique.
