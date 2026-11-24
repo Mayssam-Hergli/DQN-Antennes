@@ -35,3 +35,30 @@
   elle a été recopiée directement depuis `prof/test_model_FFNN.py`, à l'octet près.
 - Remarque physique notée : la direction 180° − θ0 donne aussi |AF| = N_tot (même sin θ), donc un second lobe principal inévitable,
   que le code du professeur classe parmi les lobes principaux (seuil de 1 dB).
+
+## Module 2 — Cas de test, optimum exhaustif, références (2026-11-24)
+**Fait :**
+- `livrable/cas_test_RL.py` : 100 cas (θ0 ~ U[0°,180°] arrondi à 0,01°, N_tot ~ U{8..42}, graine 46), optimum exhaustif avec le code du professeur,
+  recherche aléatoire et recherche gloutonne (avec redémarrages) au même budget B = 8 × 21 = 168 évaluations distinctes.
+  Enregistre `cas_test`, `cas_test_architectures_optimales`, `cas_test_difficulte`, `cas_test_references`, `cas_test_references_architectures` en .npy et .mat.
+- `outils/verifier_cas_test.py` : vérifications a à e.
+
+**Temps :** estimation préalable sur 3 cas → 5,8 min prévues pour M = 100 (coût mesuré ≈ 0,09 + 0,026·N_tot ms par évaluation) ; durée réelle **5,8 min**.
+`verifier_cas_test.py` : ≈ 8 s.
+
+**Résultats (sortie réelle, M = 100) :**
+- SSL optimal moyen **−21,54 dB** (médiane −18,51 ; min −51,62 ; max −10,02). SSL moyen de toutes les architectures : −8,59 dB.
+- 4 320 architectures par cas en moyenne ; **0,08 %** d'architectures à moins de 0,5 dB de l'optimum (médiane 0,047 % ≈ l'optimum seul).
+- Aléatoire : SSL moyen −16,68 dB, écart moyen 4,86 dB (médian 3,01), 12 % des cas à < 0,5 dB, optimum exact 8 %.
+- Glouton : SSL moyen −16,97 dB, écart moyen 4,58 dB (médian 2,87), 24 % des cas à < 0,5 dB, optimum exact 18 % ; 4,5 redémarrages par cas en moyenne.
+  Meilleur que l'aléatoire dans 53 cas, égal dans 4, pire dans 43.
+- Vérifications : 5/5 PASS (nombres d'architectures = formule, re-mesure exacte à 0 dB près, aucune référence sous l'optimum, .npy = .mat).
+- Cas du cours (θ0 = 112,36°, N_tot = 28) : optimum `[7,6,6,6,3]` SSL −17,12 dB, G 28,94 dB, HPBW 78,92° ; `[6,6,6,5,5]` (−9,58 dB) est 2 503e sur 8 135.
+
+**Observations / décisions :**
+- Les cas sont **difficiles** : la cible à < 0,5 dB est presque toujours une seule architecture. Le seuil « à 0,5 dB » sera exigeant pour le DQN.
+- Les SSL optimaux extrêmes (jusqu'à −51,6 dB) apparaissent pour θ0 proche de 0° ou 180°. Ils tirent la moyenne : au module 4, donner aussi la **médiane**.
+- Le SSL dépend peu de θ0 sur de larges plages (AF ne dépend que de u = sin θ − sin θ0 dans la coupe φ = 0 ; θ0 ne fait que décaler la fenêtre visible).
+  Vérifié : les cas 2 et 5 (θ0 = 114,27° / 56,35°, N_tot = 31) ont le même optimum à 10⁻⁴ dB près, alors que le HPBW change (78° / 31°).
+- Le tirage des θ0 se fait en un seul tableau de taille M : changer M change aussi les N_tot tirés (reproductible à M fixé).
+- Les deux références utilisent la même règle de comptage que l'environnement : seules les architectures distinctes comptent.

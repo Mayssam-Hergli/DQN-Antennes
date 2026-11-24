@@ -233,3 +233,161 @@ indépendants. Ce script vérifie que toutes les copies d'un même bloc sont **i
 3. **Que se passe-t-il si quelqu'un modifie une seule copie ?** — Le script échoue et affiche la ligne qui diffère.
 4. **Pourquoi comparer aussi les espaces ?** — « Copié mot pour mot » doit être vérifiable sans discussion : la comparaison est exacte.
 5. **Quels fichiers sont contrôlés ?** — Tous les `.py` de `livrable/` et `outils/` (sauf ce script lui-même).
+
+---
+
+## Module 2 : cas de test, optimum exhaustif et références
+
+Deux fichiers : `livrable/cas_test_RL.py` (script livré, le premier à lancer) et `outils/verifier_cas_test.py` (contrôles).
+
+### Fichier `livrable/cas_test_RL.py`
+
+#### À quoi sert ce fichier
+Il fabrique les **100 problèmes de test** (θ0, N_tot) sur lesquels l'agent DQN sera jugé, et calcule pour chacun la **vraie meilleure réponse**
+en essayant toutes les architectures possibles avec le code du professeur. Il calcule aussi deux méthodes simples de comparaison
+(recherche aléatoire, recherche gloutonne) avec le **même budget** que le DQN. Durée mesurée : ≈ 5,8 min (100 cas).
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–13 | Imports et bandeau « NOUVELLE EXÉCUTION » (même style que les scripts du professeur). |
+| 15–24 | Description du script et des 5 matrices qu'il enregistre. |
+| 26–39 | **Bloc des paramètres** : M = 100 cas, graine 46, plages de θ0 et N_tot, budget B = R × (T+1) = 8 × 21 = 168, seuil 0,5 dB. |
+| 41–42 | Graines fixées pour `random` et NumPy (résultats reproductibles). |
+| 45–64 | BLOC COMMUN `parametres_physiques` (identique au module 1). |
+| 67–145 | BLOC COMMUN `calcul_AF_performance_metrics` : la fonction du professeur, mot pour mot. |
+| 148–163 | BLOC COMMUN `mesurer` : fixe θ0 puis appelle la fonction du professeur → (G, SSL, HPBW). |
+| 166–174 | Table des 11⁵ = 161 051 architectures (ordre d'énumération fixe) et `architectures_de_somme(N_tot)`. |
+| 177–204 | `EvaluateurBudget` : mesure avec cache, compte les évaluations **distinctes**, refuse d'en faire plus que le budget, retient la meilleure. |
+| 207–215 | `recherche_exhaustive` : mesure toutes les architectures de somme N_tot, garde la première de SSL minimal. |
+| 218–225 | `recherche_aleatoire` : tire des architectures au hasard jusqu'à 168 mesures distinctes. |
+| 228–238 | `voisins` : les architectures atteignables en déplaçant un élément (les mêmes 20 coups que l'agent). |
+| 241–267 | `recherche_gloutonne` : va toujours au meilleur voisin ; redémarre ailleurs quand elle est bloquée dans un optimum local. |
+| 270–284 | Tirage des M cas (θ0 arrondi à 0,01°, N_tot entier) et création des matrices de résultats. |
+| 286–313 | Boucle principale : pour chaque cas, optimum exhaustif + 2 références, stockage, affichage de la progression et du temps. |
+| 316–327 | Enregistrement des 5 matrices en `.npy` **et** `.mat` dans le dossier du script. |
+| 330–350 | Résumé en français : SSL optimal moyen, écarts des références, % de cas à moins de 0,5 dB, temps. |
+
+#### Les notions
+- **Cas de test** : un problème (θ0, N_tot) fixé une fois pour toutes, jamais utilisé pendant l'entraînement. *Exemple : θ0 = 141,09°, N_tot = 26.*
+- **Recherche exhaustive** : essayer **toutes** les réponses possibles et garder la meilleure. *Pour N_tot = 26 il y a 8 725 architectures ; on mesure les 8 725 SSL.*
+  Le résultat est la **vérité terrain** : personne ne peut faire mieux.
+- **Évaluation** : un appel au code du professeur sur une architecture. C'est l'opération coûteuse (≈ 0,1 + 0,026·N_tot ms).
+- **Budget d'évaluations** : le nombre maximal d'architectures **différentes** qu'une méthode a le droit de mesurer. Ici B = 168.
+- **Recherche aléatoire** : tirer des architectures au hasard (avec la bonne somme) et garder la meilleure. C'est la référence « sans intelligence ».
+- **Voisin** : une architecture obtenue en déplaçant un seul élément. *Les voisins de `[6,6,6,5,5]` sont `[5,7,6,5,5]`, `[5,6,7,5,5]`, …, `[6,6,6,6,4]` (20 au maximum).*
+- **Recherche locale gloutonne** : à chaque pas, mesurer tous les voisins et aller au meilleur. « Gloutonne » = elle prend toujours le meilleur gain immédiat, sans réfléchir à la suite.
+- **Optimum local** : une architecture dont **aucun voisin** n'a un SSL plus bas, mais qui n'est pas la meilleure de toutes.
+  *Image : un randonneur dans le brouillard qui descend toujours la pente la plus raide s'arrête au fond de la première cuvette, pas forcément dans la vallée la plus profonde.*
+  Quand le glouton y tombe, il **redémarre** d'une nouvelle architecture aléatoire.
+- **Difficulté d'un cas** : le **% d'architectures à moins de 0,5 dB de l'optimum**. *Si 5 % des architectures sont « presque optimales », un tirage au hasard en trouve une facilement ; si c'est 0,01 %, il faut être malin.*
+
+#### Les choix et pourquoi
+
+**1. Pourquoi la recherche exhaustive est possible ici, et impossible avec plus d'anneaux.**
+Avec 5 anneaux de 0 à 10 éléments, il y a 11⁵ = 161 051 architectures en tout, et **au plus 8 801** pour un N_tot donné (N_tot = 25).
+À ≈ 0,8 ms par mesure, un cas prend quelques secondes : on peut tout essayer. Mais le nombre explose avec le nombre d'anneaux.
+Avec **10 anneaux**, il y a 11¹⁰ ≈ 2,6·10¹⁰ architectures, dont **1 018 872 811** (≈ 10⁹) pour N_tot = 50 seul :
+à ≈ 1,4 ms par mesure, il faudrait ≈ **16,5 jours pour un seul cas**. C'est là qu'une méthode qui apprend à chercher devient utile.
+Ici, on profite de la petite taille du problème pour avoir la **vraie réponse** et noter le DQN honnêtement.
+
+**2. Le budget d'évaluations, et pourquoi des budgets égaux rendent la comparaison juste.**
+N'importe quelle méthode finit par trouver l'optimum si on lui laisse tout mesurer. La vraie question est :
+« **avec le même nombre de mesures**, qui trouve le meilleur SSL ? ». À l'inférence, le DQN fait R = 8 départs ; chaque départ mesure
+l'architecture de départ puis au plus 20 nouvelles architectures, soit au plus **8 × 21 = 168** mesures. On donne exactement ce budget
+aux deux références. Seules les mesures **distinctes** comptent (une architecture déjà mesurée est en mémoire), comme pour l'environnement du DQN.
+
+**3. Recherche aléatoire.** Elle tire des architectures uniformément parmi celles de somme N_tot, jusqu'à 168 architectures distinctes.
+Elle ne sait rien du problème : si le DQN ne fait pas mieux, il n'a rien appris d'utile.
+
+**4. Recherche gloutonne et optimum local.** Elle utilise **les mêmes coups que l'agent** (déplacer un élément) mais sans apprentissage :
+elle mesure tous les voisins (jusqu'à 20 mesures par pas), ce qui coûte cher, puis va au meilleur. Quand plus aucun voisin n'améliore,
+elle est dans un optimum local et redémarre ailleurs. Le DQN, lui, devrait choisir **un** coup par pas (1 mesure) en **devinant** le bon coup.
+C'est la référence la plus proche du DQN : si le DQN la bat, c'est que deviner le bon coup coûte moins cher que tout essayer.
+
+**5. Pourquoi mesurer le % d'architectures presque optimales.** Pour savoir si un cas est **facile** ou **difficile**.
+Si 2 % des architectures sont à moins de 0,5 dB de l'optimum, 168 tirages au hasard en trouvent presque toujours une
+(probabilité 1 − 0,98¹⁶⁸ ≈ 97 %). Si c'est 0,05 %, la chance tombe à ≈ 8 %. Ce chiffre permet d'interpréter les résultats :
+un bon score sur des cas faciles ne prouve pas grand-chose. Mesuré : 0,08 % en moyenne (médiane 0,047 %) : dans la moitié des cas, **seul l'optimum lui-même** est à moins de 0,5 dB en moyenne.
+
+**6. Autres choix.**
+- **Égalité → première dans l'ordre d'énumération** (`np.argmin` renvoie le premier minimum) : le résultat est unique et reproductible.
+- **θ0 arrondi à 0,01°** : les cas sont faciles à recopier et à relancer à la main (par exemple dans le script du cours).
+- **N_tot de 8 à 42** : au moins 495 architectures par cas, donc toujours plus que le budget de 168 (sinon la recherche aléatoire serait exhaustive).
+- **Pas de PyTorch dans ce script** : il ne contient aucun réseau de neurones ; les graines `random` et NumPy suffisent.
+- **G et HPBW ne sont pas enregistrés** : G = 20·log10(N_tot) est connu d'avance (module 1), et le format 3 × M est imposé par CLAUDE.md §7.
+
+#### Résultats (exécution réelle, M = 100)
+| Mesure | Valeur |
+|---|---|
+| SSL optimal moyen (recherche exhaustive) | **−21,54 dB** (médiane −18,51 dB ; de −51,62 à −10,02 dB) |
+| SSL moyen de **toutes** les architectures | −8,59 dB (l'optimum est en moyenne 12,95 dB plus bas) |
+| Architectures testées par cas | 4 320 en moyenne (495 à 8 725) |
+| % d'architectures à moins de 0,5 dB de l'optimum | **0,08 %** en moyenne (médiane 0,047 %, max 0,61 %) |
+
+| Méthode (budget 168 évaluations) | SSL moyen | Écart moyen à l'optimum | Écart médian | Cas à moins de 0,5 dB | Optimum exact trouvé |
+|---|---|---|---|---|---|
+| Recherche aléatoire | −16,68 dB | 4,86 dB | 3,01 dB | 12 % | 8 % |
+| Recherche gloutonne | −16,97 dB | 4,58 dB | 2,87 dB | 24 % | 18 % |
+
+- Le glouton fait mieux que l'aléatoire dans 53 cas, aussi bien dans 4, moins bien dans 43 : l'avantage est réel mais faible. Il rencontre en moyenne 4,5 optimums locaux par cas.
+- **Les cas sont difficiles** : dans la moitié des cas, la seule architecture à moins de 0,5 dB de l'optimum est l'optimum lui-même.
+  Sur les 25 cas « faciles » (≥ 0,1 % d'architectures proches), l'aléatoire réussit 28 % et le glouton 52 % ; sur les 75 autres, 7 % et 15 %.
+- **Cas extrêmes** : les SSL optimaux les plus bas (−51,6 ; −51,5 ; −43,7 ; −42,9 ; −38,3 dB) correspondent tous à θ0 proche de 0° ou de 180° (sin θ0 petit).
+  Ils tirent la moyenne vers le bas : la **médiane** sera aussi donnée au module 4.
+- **Observation physique** : dans la coupe φ = 0, le facteur de réseau ne dépend que de u = sin θ − sin θ0. Changer θ0 fait seulement glisser
+  la « fenêtre visible » sur la même courbe AF(u). Le plus fort lobe secondaire est souvent dans les deux fenêtres, donc le SSL varie très peu avec θ0
+  sur une large plage. *Exemple : `[6,6,6,5,5]` donne −9,58 dB à θ0 = 56°, 90° et 112°, mais −11,11 dB à 20°.* Les cas 2 et 5 (θ0 = 114,27° et 56,35°, N_tot = 31)
+  ont ainsi le même optimum `[4,6,8,10,3]` à 10⁻⁴ dB près.
+- Durée réelle : **5,8 min** (3,2 s par cas pour l'exhaustif, 0,26 s pour les deux références).
+
+#### Questions probables du professeur
+1. **« Pourquoi utiliser le RL si vous pouvez tout tester ? »** — Ici, tout tester est possible *parce que* le problème est petit (≤ 8 801 architectures).
+   On s'en sert pour avoir la vraie réponse et juger l'agent. Mais le coût de la recherche exhaustive grandit de façon explosive :
+   10 anneaux → ≈ 10⁹ architectures et ≈ 16 jours **par cas**. L'agent, lui, une fois entraîné, répond en 168 mesures au plus, quel que soit le cas.
+   Le petit problème est un banc d'essai où l'on peut vérifier que la méthode marche avant de l'utiliser là où on ne peut plus tout tester.
+2. **Pourquoi 168 évaluations ?** — C'est le maximum que le DQN utilisera : 8 départs × (1 mesure de départ + 20 coups).
+3. **Pourquoi compter seulement les évaluations distinctes ?** — Remesurer une architecture connue ne coûte rien (on garde le résultat) ; c'est la même règle pour toutes les méthodes.
+4. **Qu'est-ce qu'un optimum local ?** — Une architecture qu'aucun déplacement d'un seul élément n'améliore, alors qu'une meilleure existe ailleurs.
+5. **Pourquoi le glouton redémarre-t-il ?** — Sinon, une fois bloqué dans un optimum local, il gaspillerait le reste de son budget.
+6. **Comment savez-vous que l'optimum est vraiment optimal ?** — Toutes les architectures sont mesurées ; leur nombre est vérifié contre la formule théorique, et l'architecture optimale re-mesurée redonne son SSL.
+7. **Pourquoi mesurer la difficulté des cas ?** — Pour savoir si un bon résultat vient de la méthode ou de la facilité du cas.
+8. **Pourquoi le cas du cours n'est-il pas l'optimum ?** — `[6,6,6,5,5]` donne −9,58 dB ; la recherche exhaustive trouve `[7,6,6,6,3]` à **−17,12 dB** (même G = 28,94 dB, HPBW 78,92°) ; `[6,6,6,5,5]` n'est que 2 503e sur 8 135 pour le même θ0 et le même N_tot.
+9. **Les cas de test servent-ils à l'entraînement ?** — Non. L'entraînement tire ses propres problèmes au hasard ; les cas de test ne servent qu'à l'évaluation.
+
+### Fichier `outils/verifier_cas_test.py`
+
+#### À quoi sert ce fichier
+Il relit les fichiers produits par `cas_test_RL.py` et vérifie qu'ils sont justes : bon nombre d'architectures, optimum re-mesurable,
+références jamais meilleures que l'optimum, cas du cours cohérent, fichiers `.npy` et `.mat` identiques. Durée : ≈ 8 s.
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–34 | Imports (dont `mesurer` de `env_antennes.py`), affichage UTF-8, fonction `bilan`. |
+| 36–40 | `nb_architectures_theorie` : formule d'inclusion-exclusion du nombre d'architectures de somme N_tot. |
+| 42–49 | Chargement des 5 matrices `.npy` depuis `livrable/`. |
+| 51–65 | a. Formule = énumération = valeurs attendues (8 801 ; 495 ; 495), et nombre enregistré = formule pour les 100 cas. |
+| 67–74 | b. Re-mesure de chaque architecture optimale ; vérifie aussi sa somme. |
+| 76–91 | c. Aucune référence n'est meilleure que l'optimum ; leurs architectures redonnent leur SSL. |
+| 93–105 | d. Recherche exhaustive du cas du cours (θ0 = 112,36°, N_tot = 28) ; rang de `[6,6,6,5,5]`. |
+| 107–117 | e. Formes et contenu des fichiers `.npy` et `.mat`. |
+| 119–123 | Bilan et code de sortie. |
+
+#### Les notions
+- **Formule d'inclusion-exclusion** : compte les façons d'écrire N_tot = N1 + … + N5 avec 0 ≤ Ni ≤ 10.
+  On compte d'abord sans la limite 10 (C(N_tot+4, 4)), puis on retire les cas où un anneau dépasse 10, on rajoute ceux où deux dépassent, etc.
+  *Exemple : N_tot = 8 → aucun anneau ne peut dépasser 10, donc C(12, 4) = 495.*
+- **Vérification croisée** : on recalcule un résultat par un autre chemin (formule au lieu d'énumération, nouvelle mesure au lieu de la valeur enregistrée).
+
+#### Les choix et pourquoi
+- Les nombres d'architectures sont vérifiés **deux fois** : par la formule et par l'énumération.
+- Le test c vérifie aussi que les architectures des références redonnent leur SSL : une erreur d'indice dans le stockage serait détectée.
+- Le test d refait une recherche exhaustive indépendante du script livré, avec le module `env_antennes.py`.
+
+#### Questions probables du professeur
+1. **Pourquoi 495 pour N_tot = 8 et pour N_tot = 42 ?** — Symétrie : remplacer chaque Ni par 10 − Ni transforme une architecture de somme 8 en une de somme 42.
+2. **Pourquoi 8 801 pour N_tot = 25 ?** — C'est le maximum, au milieu (25 = la moitié de 50), comme le sommet d'une courbe en cloche.
+3. **Comment vérifier que l'optimum enregistré est correct ?** — On re-mesure l'architecture enregistrée avec le code du professeur : on retrouve le même SSL à 10⁻⁹ près.
+4. **Une référence peut-elle battre l'optimum ?** — Non, c'est impossible ; le test c le vérifie sur les 100 cas, et un échec révélerait un bug.
+5. **Pourquoi comparer .npy et .mat ?** — Le professeur demande les deux formats ; on vérifie qu'ils contiennent exactement la même chose.

@@ -38,8 +38,15 @@ python -m venv .venv
 ## Comment lancer
 *(À compléter au fil des modules.)*
 
+Depuis le dossier `livrable/`, dans l'ordre :
+```powershell
+cd livrable
+..\.venv\Scripts\python.exe cas_test_RL.py      # 1. cas de test + optimum exhaustif + références (≈ 6 min)
+```
+
 Vérifications de développement (dossier `outils/`) :
 ```powershell
 .\.venv\Scripts\python.exe outils\verifier_env.py            # tests de l'environnement (≈ 2 s)
 .\.venv\Scripts\python.exe outils\verifier_blocs_communs.py  # copies des blocs communs identiques
+.\.venv\Scripts\python.exe outils\verifier_cas_test.py      # contrôle des fichiers de cas_test_RL.py (≈ 8 s)
 ```
