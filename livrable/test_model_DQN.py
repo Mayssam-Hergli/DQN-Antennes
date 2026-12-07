@@ -236,8 +236,10 @@ class EnvReseauAntennes:
         }
 
     # ---------- interface RL ----------
-    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None):
-        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres)."""
+    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None, cache=None):
+        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres).
+        cache : dictionnaire des architectures déjà mesurées POUR CE PROBLÈME, partagé entre plusieurs départs
+        (option « cache commun » de l'inférence) ; None = cache neuf, comme avant."""
         if theta0_deg is None:
             theta0_deg = self.rng.uniform(self.theta0_min_deg, self.theta0_max_deg)
         if N_tot is None:
@@ -255,8 +257,8 @@ class EnvReseauAntennes:
             raise ValueError(f"architecture de départ invalide : {self.archi}")
 
         self.t = 0
-        self.cache = {}
-        self.nb_evaluations = 0
+        self.cache = {} if cache is None else cache
+        self.nb_evaluations = 0                    # mesures NOUVELLES de cet épisode (une archi du cache ne coûte rien)
         self.G, self.SSL, self.HPBW = self._mesurer(self.archi)
         self.meilleure_archi = self.archi.copy()
         self.meilleur_G, self.meilleur_SSL, self.meilleur_HPBW = self.G, self.SSL, self.HPBW
@@ -324,7 +326,7 @@ ACTIONS_J = torch.tensor([j for i in range(max_rings) for j in range(max_rings) 
 def masque_actions_depuis_etats(etats):
     """Masque des actions valides (batch x 20, booléens) calculé à partir des états : N = 10 x (5 premiers nombres)."""
     N = torch.round(etats[:, :max_rings] * 10)
-    return (N[:, ACTIONS_I] > 0) & (N[:, ACTIONS_J] < max_elements)
+    return (N[:, ACTIONS_I.to(N.device)] > 0) & (N[:, ACTIONS_J.to(N.device)] < max_elements)
 
 def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
     """Action de plus grande valeur Q (epsilon = 0). Avec le masque, les actions invalides sont exclues.
@@ -333,11 +335,11 @@ def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
     L'agent ne tourne donc plus en rond : chaque coup apporte une nouvelle mesure. Si tous les voisins sont déjà
     connus, on revient à l'action de plus grande valeur Q."""
     with torch.no_grad():
-        x = torch.as_tensor(etat, dtype=torch.float32).unsqueeze(0)
+        x = torch.as_tensor(etat, dtype=torch.float32, device=next(reseau.parameters()).device).unsqueeze(0)
         q = reseau(x)
         if utiliser_masque:
             q = q.masked_fill(~masque_actions_depuis_etats(x), -float('inf'))
-    q = q[0]
+    q = q[0].cpu()
     if env is not None:
         for a in torch.argsort(q, descending=True).tolist():
             if not env.action_valide(a):
@@ -353,14 +355,17 @@ def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
 
 
 # ===== BLOC COMMUN : evaluation_agent — identique dans DQN_training.py, test_model_DQN.py — ne pas modifier ici seul =====
-def evaluer_politique(politique, env, theta0_deg, N_tot, departs):
+def evaluer_politique(politique, env, theta0_deg, N_tot, departs, cache_commun=False):
     """Joue `politique` sur le problème (theta0_deg, N_tot) depuis chacun des `departs` (T coups chacun)
     et garde la meilleure architecture vue sur tous les départs.
-    politique(etat, env) -> action. Retourne un dictionnaire (archi, G, SSL, HPBW, nb_evaluations)."""
+    politique(etat, env) -> action. Retourne un dictionnaire (archi, G, SSL, HPBW, nb_evaluations).
+    cache_commun = True : les R départs partagent la mémoire des architectures déjà mesurées sur ce problème ;
+    une architecture n'est jamais mesurée (ni comptée) deux fois, comme pour les références."""
     meilleur = None
     nb_evaluations = 0
+    cache = {} if cache_commun else None
     for archi_depart in departs:
-        etat = env.reset(theta0_deg=theta0_deg, N_tot=N_tot, archi_depart=archi_depart)
+        etat = env.reset(theta0_deg=theta0_deg, N_tot=N_tot, archi_depart=archi_depart, cache=cache)
         fini = False
         while not fini:
             etat, _, fini, info = env.step(politique(etat, env))
@@ -482,18 +487,20 @@ def recherche_gloutonne(theta0_deg, N_tot, budget):
 # === Chargement de la configuration, du modèle et des cas de test ===
 with open(os.path.join(script_dir, 'dqn_config.json'), encoding='utf-8') as f:
     config = json.load(f)
-MASQUE_ACTIONS = config.get("MASQUE_ACTIONS", False)
-SANS_REVISITE = config.get("SANS_REVISITE", False)       # absent des configurations du module 3 : False
+# options d'inférence ; absentes des configurations du module 3 : on reprend alors les options d'entraînement (False)
+INFERENCE_MASQUE = config.get("INFERENCE_MASQUE", config.get("MASQUE_ACTIONS", False))
+INFERENCE_SANS_REVISITE = config.get("INFERENCE_SANS_REVISITE", config.get("SANS_REVISITE", False))
+INFERENCE_CACHE_COMMUN = config.get("INFERENCE_CACHE_COMMUN", False)
 T, R = config["T"], config["R"]
 
 reseau = ReseauQ(config["TAILLE_ETAT"], config["NB_ACTIONS"], config["TAILLE_CACHEE"])
-reseau.load_state_dict(torch.load(os.path.join(script_dir, 'dqn_model.pth')))
+reseau.load_state_dict(torch.load(os.path.join(script_dir, 'dqn_model.pth'), map_location='cpu'))   # inférence sur CPU
 reseau.eval()                                              # inférence : pas d'apprentissage
 env = EnvReseauAntennes(T=T, recompense_invalide=config["RECOMPENSE_INVALIDE"], graine=GRAINE)
 
 def politique_DQN(etat, env):
     """Politique gloutonne (epsilon = 0) reconstruite depuis dqn_config.json."""
-    return action_gloutonne(reseau, etat, MASQUE_ACTIONS, env if SANS_REVISITE else None)
+    return action_gloutonne(reseau, etat, INFERENCE_MASQUE, env if INFERENCE_SANS_REVISITE else None)
 
 cas_test = np.load(os.path.join(script_dir, 'cas_test.npy'))                       # 3 x M : theta0, N_tot, SSL optimal
 cas_test_references = np.load(os.path.join(script_dir, 'cas_test_references.npy'))  # 4 x M : SSL aléa, SSL glouton, évals, évals
@@ -502,7 +509,8 @@ B = R * (T + 1)                                            # budget des référe
 
 print(f"Modèle : dqn_model.pth (épisode {config['resultats']['meilleur_episode_validation']} sur {config['N_EPISODES']}, "
       f"validation {config['resultats']['meilleur_score_validation_dB']:.2f} dB)")
-print(f"Inférence : R = {R} départs de T = {T} coups, epsilon = 0, MASQUE_ACTIONS = {MASQUE_ACTIONS}, SANS_REVISITE = {SANS_REVISITE}")
+print(f"Inférence : R = {R} départs de T = {T} coups, epsilon = 0, INFERENCE_MASQUE = {INFERENCE_MASQUE}, "
+      f"INFERENCE_SANS_REVISITE = {INFERENCE_SANS_REVISITE}, INFERENCE_CACHE_COMMUN = {INFERENCE_CACHE_COMMUN}")
 print(f"{M} cas de test\n")
 
 
@@ -521,7 +529,7 @@ for m in range(M):
     candidates = env.archis_par_somme[N_tot]
     departs = candidates[env.rng.integers(len(candidates), size=R)]
     t0 = time.time()
-    res = evaluer_politique(politique_DQN, env, theta0_deg, N_tot, departs)
+    res = evaluer_politique(politique_DQN, env, theta0_deg, N_tot, departs, INFERENCE_CACHE_COMMUN)
     temps_DQN = time.time() - t0
 
     # --- références avec EXACTEMENT le même nombre d'évaluations du SSL que le DQN sur ce cas ---
@@ -615,7 +623,7 @@ if cas_diagramme is None:                     # cas du cours : on calcule ici so
     theta0_deg, N_tot = 112.36, 28
     candidates = env.archis_par_somme[N_tot]
     archi_DQN = evaluer_politique(politique_DQN, env, theta0_deg, N_tot,
-                                  candidates[env.rng.integers(len(candidates), size=R)])["archi"]
+                                  candidates[env.rng.integers(len(candidates), size=R)], INFERENCE_CACHE_COMMUN)["archi"]
     archi_opt, _, _ = recherche_exhaustive(theta0_deg, N_tot)
     courbes_diag = [(np.array([6, 6, 6, 5, 5]), "architecture du cours", gris, ':')]
 else:

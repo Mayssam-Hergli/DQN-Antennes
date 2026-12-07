@@ -31,7 +31,10 @@ DQN-Antennes/
 ## Installation (Windows, PowerShell)
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+# avec une carte NVIDIA (entraînement sur GPU, CUDA 13.2) :
+.\.venv\Scripts\python.exe -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cu132
+# sans carte NVIDIA (le script bascule tout seul sur le CPU) :
+# .\.venv\Scripts\python.exe -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 

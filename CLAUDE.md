@@ -136,5 +136,5 @@ Write it for a third-year engineering student who knows Python but is new to RL.
 | 2 | `cas_test_RL.py`: test cases + exhaustive optimum + random and greedy references | ☑ |
 | 3 | `DQN_training.py`: Q-network, replay buffer, ε-greedy, target network, training curves | ☑ |
 | 4 | `test_model_DQN.py`: DQN vs optimum vs random vs greedy, figures, results | ☑ |
-| 5 | Improvements measured one at a time (Double DQN, episodes…) — optional, time permitting | ☐ |
+| 5 | Improvements measured one at a time (Double DQN, episodes…) — optional, time permitting | ☑ |
 | 6 | Delivery: LISEZMOI, zip for the professor, final EXPLICATIONS check | ☐ |

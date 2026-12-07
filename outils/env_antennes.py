@@ -207,8 +207,10 @@ class EnvReseauAntennes:
         }
 
     # ---------- interface RL ----------
-    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None):
-        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres)."""
+    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None, cache=None):
+        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres).
+        cache : dictionnaire des architectures déjà mesurées POUR CE PROBLÈME, partagé entre plusieurs départs
+        (option « cache commun » de l'inférence) ; None = cache neuf, comme avant."""
         if theta0_deg is None:
             theta0_deg = self.rng.uniform(self.theta0_min_deg, self.theta0_max_deg)
         if N_tot is None:
@@ -226,8 +228,8 @@ class EnvReseauAntennes:
             raise ValueError(f"architecture de départ invalide : {self.archi}")
 
         self.t = 0
-        self.cache = {}
-        self.nb_evaluations = 0
+        self.cache = {} if cache is None else cache
+        self.nb_evaluations = 0                    # mesures NOUVELLES de cet épisode (une archi du cache ne coûte rien)
         self.G, self.SSL, self.HPBW = self._mesurer(self.archi)
         self.meilleure_archi = self.archi.copy()
         self.meilleur_G, self.meilleur_SSL, self.meilleur_HPBW = self.G, self.SSL, self.HPBW

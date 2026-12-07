@@ -114,11 +114,13 @@ bilan("d. cible de Bellman correcte, sans terme gamma·max quand fini = 1",
 # === e. Rechargement du modèle depuis dqn_config.json ===
 print("\n--- e. Rechargement du modèle ---")
 modele = ReseauQ(config["TAILLE_ETAT"], config["NB_ACTIONS"], config["TAILLE_CACHEE"])
-modele.load_state_dict(torch.load(os.path.join(dossier_livrable, "dqn_model.pth")))
+modele.load_state_dict(torch.load(os.path.join(dossier_livrable, "dqn_model.pth"), map_location="cpu"))
 modele.eval()
 val = config["validation_problemes"]
-masque = config["MASQUE_ACTIONS"]
-politique_dqn = lambda etat, env: action_gloutonne(modele, etat, masque)
+# même politique que la validation : options d'inférence (ou d'entraînement pour une configuration du module 3)
+masque = config.get("INFERENCE_MASQUE", config["MASQUE_ACTIONS"])
+sans_revisite = config.get("INFERENCE_SANS_REVISITE", config.get("SANS_REVISITE", False))
+politique_dqn = lambda etat, env: action_gloutonne(modele, etat, masque, env if sans_revisite else None)
 
 
 def nouvel_env():
@@ -126,7 +128,8 @@ def nouvel_env():
 
 
 def jouer(politique, p):
-    return evaluer_politique(politique, nouvel_env(), val["theta0_deg"][p], val["N_tot"][p], np.array(val["departs"][p]))
+    return evaluer_politique(politique, nouvel_env(), val["theta0_deg"][p], val["N_tot"][p], np.array(val["departs"][p]),
+                             config.get("INFERENCE_CACHE_COMMUN", False))
 
 
 ok_e = True
@@ -156,6 +159,30 @@ equivalents = [(tv, nv, tt) for tv, nv in paires_val for tt, nt in zip(cas_test[
 print(f"{len(paires_val)} problèmes de validation, {len(paires_test)} cas de test, problèmes identiques : {len(communs)}")
 print(f"(information) paires de même N_tot avec |sin θ0 val - sin θ0 test| < 1e-3 : {len(equivalents)} {equivalents}")
 bilan("f. aucun problème de validation n'est un cas de test", len(communs) == 0)
+
+# === h. Option « sans revisite » : jamais de retour sur une architecture déjà mesurée tant qu'un voisin nouveau existe ===
+print("\n--- h. Sans revisite ---")
+torch.manual_seed(0)
+reseau_h = ReseauQ(config["TAILLE_ETAT"], config["NB_ACTIONS"], config["TAILLE_CACHEE"]).eval()   # poids quelconques
+env_h = nouvel_env()
+nb_coups, nb_revisites, nb_revisites_injustifiees = 0, 0, 0
+for episode in range(40):
+    etat = env_h.reset()
+    fini = False
+    while not fini:
+        action = action_gloutonne(reseau_h, etat, True, env_h)
+        i, j = env_h.actions[action]
+        voisins_nouveaux = [a for a in range(env_h.nb_actions) if env_h.action_valide(a) and tuple(
+            int(n) for n in env_h.archi + np.eye(5, dtype=int)[env_h.actions[a][1]] - np.eye(5, dtype=int)[env_h.actions[a][0]])
+            not in env_h.cache]
+        avant = env_h.nb_evaluations
+        etat, _, fini, info = env_h.step(action)
+        nb_coups += 1
+        if env_h.nb_evaluations == avant:              # aucune nouvelle mesure : c'est une revisite
+            nb_revisites += 1
+            nb_revisites_injustifiees += len(voisins_nouveaux) > 0
+print(f"{nb_coups} coups, {nb_revisites} revisites (toutes quand aucun voisin n'était nouveau : {nb_revisites_injustifiees == 0})")
+bilan("h. sans revisite : chaque coup mesure une architecture nouvelle dès qu'il en existe une", nb_revisites_injustifiees == 0)
 
 # === g. Agent entraîné vs agent aléatoire (même budget, mêmes problèmes, mêmes départs) ===
 print("\n--- g. Agent entraîné vs agent aléatoire (information, pas de PASS/FAIL) ---")

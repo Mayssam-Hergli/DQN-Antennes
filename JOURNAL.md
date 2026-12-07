@@ -117,3 +117,29 @@
 - Diagnostic préalable (même modèle, autres départs) : masque à l'inférence −18,97 dB ; masque + « sans revisite » **−19,98 dB** (66 % à < 0,5 dB, 167 évaluations).
   → priorités du module 5 : masque, sans revisite, puis entraînement avec ces options.
 - Avec peu d'évaluations (78), le glouton est pire que l'aléatoire : il dépense ≈ 20 évaluations par pas.
+
+## Module 5 — Améliorations mesurées une par une + GPU (2026-12-07)
+**Fait :**
+- Drapeaux d'entraînement `SANS_REVISITE`, `RECOMPENSE_MEILLEUR` (en plus de `DOUBLE_DQN`, `MASQUE_ACTIONS`) ; drapeaux d'inférence `INFERENCE_MASQUE`,
+  `INFERENCE_SANS_REVISITE`, `INFERENCE_CACHE_COMMUN` ; `reset(..., cache)` (bloc environnement), `evaluer_politique(..., cache_commun)`.
+- Entraînement sur GPU : torch 2.15.0+cu132 (RTX 4060 Laptop, pilote CUDA 13.3) ; bascule automatique sur CPU sans carte NVIDIA.
+- Validation : 100 problèmes tous les 500 épisodes (au lieu de 20 tous les 250).
+- `outils/verifier_entrainement_DQN.py` : contrôle h (sans revisite) ; e rejoue avec le cache commun.
+
+**Mesures (hors cas de test) :**
+- Inférence, modèle du module 3, 100 cas : simple −18,17 ; + masque −18,97 ; + sans revisite −19,98 dB.
+- Tour 1 (validation 20 problèmes, puis 100 problèmes de comparaison graine 48) : masque −17,89 ; masque+SR −18,14 ; +meilleur −19,45 ;
+  +Double −17,90 ; γ 0,95 −18,66 ; module 3 −19,69. → la validation à 20 problèmes choisissait le bruit.
+- Tour 2 (2 graines, validation 100) : aucun drapeau d'entraînement ne dépasse la variation due à la graine (−18,99 à −19,78 dB).
+- 12 000 épisodes : validation plafonne vers −19,6 dB. Ensemble de 8 réseaux : −19,11 dB (écarté).
+- **Cache commun** : seulement ≈ 98 architectures distinctes sur 168 évaluations avec un cache par départ ; ≈ 167 avec le cache commun ;
+  module 3 −19,69 → −19,84, masque −18,82 → −19,68, D −19,42 → −19,71 (comparaison).
+- Optimum exhaustif des 100 problèmes de comparaison : −22,73 dB (médian −19,61).
+
+**Final (sortie réelle) :** entraînement GPU 3000 épisodes, meilleure validation −20,48 dB (épisode 1500) ; 34,9 min affichées dont ≈ 17 min de veille.
+Test : DQN **−19,87 dB** (médian −18,20), écart moyen 1,68 dB, **écart médian 0,00**, 68 % à < 0,5 dB, **optimum exact 57 %**, 167 évaluations,
+0,2 s par cas. Même budget : aléatoire −16,46, glouton −16,47. Meilleur que le glouton 80, égal 16, moins bon 4.
+Contrôles : blocs identiques, verifier_env 8/8, verifier_entrainement 7/7, verifier_test 6/6.
+
+**Observations :** −20 dB de moyenne manqué de 0,13 dB ; l'écart restant est concentré sur les optimums très profonds (θ0 ≈ 0°/180°).
+Les machines se sont mises en veille deux fois pendant les essais (sauts d'horloge dans les journaux).

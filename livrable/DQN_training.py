@@ -55,12 +55,20 @@ CLIP_GRADIENT = 10.0          # norme maximale du gradient (évite les mises à 
 GRAINE = 46                   # graine de random, NumPy, PyTorch et de l'environnement
 # --- validation (choix du modèle, jamais sur les cas de test) ---
 R = 8                         # nombre de départs aléatoires par problème (politique gloutonne, epsilon = 0)
-VALIDATION_TOUS = 250         # validation tous les 250 épisodes (et avant l'entraînement)
-NB_PROBLEMES_VALIDATION = 20  # 20 problèmes fixes de validation...
+VALIDATION_TOUS = 500         # validation tous les VALIDATION_TOUS épisodes (et avant l'entraînement)
+NB_PROBLEMES_VALIDATION = 100 # problèmes fixes de validation (20 au module 3 : trop peu, le choix du modèle suivait le bruit)...
 GRAINE_VALIDATION = 47        # ... tirés avec leur propre graine (différente des cas de test)
 # --- améliorations du module 5 (toutes désactivées ici) ---
 DOUBLE_DQN = False            # True : Double DQN (le réseau Q choisit a', le réseau cible l'évalue)
 MASQUE_ACTIONS = False        # True : les actions invalides sont interdites au lieu d'être pénalisées
+SANS_REVISITE = False         # True : l'action gloutonne ne revient jamais sur une architecture déjà mesurée dans l'épisode
+RECOMPENSE_MEILLEUR = False   # True : récompense = amélioration du MEILLEUR SSL vu, max(0, meilleur_avant − SSL_après)
+# --- inférence (validation ici, test dans test_model_DQN.py) : indépendante des options d'entraînement ci-dessus ---
+INFERENCE_MASQUE = True       # True : à l'inférence, les actions invalides sont exclues de l'argmax
+INFERENCE_SANS_REVISITE = True   # True : à l'inférence, l'agent ne revient jamais sur une architecture déjà mesurée
+INFERENCE_CACHE_COMMUN = True    # True : les R départs d'un problème partagent les architectures déjà mesurées
+# --- matériel ---
+PERIPHERIQUE = "cuda" if torch.cuda.is_available() else "cpu"   # carte graphique NVIDIA si disponible (CUDA), sinon CPU
 # --- affichage ---
 AFFICHAGE_TOUS = 50           # une ligne de suivi tous les 50 épisodes
 FENETRE_MOYENNE = 100         # largeur de la moyenne glissante des courbes
@@ -267,8 +275,10 @@ class EnvReseauAntennes:
         }
 
     # ---------- interface RL ----------
-    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None):
-        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres)."""
+    def reset(self, theta0_deg=None, N_tot=None, archi_depart=None, cache=None):
+        """Commence un épisode. theta0_deg / N_tot tirés au hasard si None. Retourne l'état (9 nombres).
+        cache : dictionnaire des architectures déjà mesurées POUR CE PROBLÈME, partagé entre plusieurs départs
+        (option « cache commun » de l'inférence) ; None = cache neuf, comme avant."""
         if theta0_deg is None:
             theta0_deg = self.rng.uniform(self.theta0_min_deg, self.theta0_max_deg)
         if N_tot is None:
@@ -286,8 +296,8 @@ class EnvReseauAntennes:
             raise ValueError(f"architecture de départ invalide : {self.archi}")
 
         self.t = 0
-        self.cache = {}
-        self.nb_evaluations = 0
+        self.cache = {} if cache is None else cache
+        self.nb_evaluations = 0                    # mesures NOUVELLES de cet épisode (une archi du cache ne coûte rien)
         self.G, self.SSL, self.HPBW = self._mesurer(self.archi)
         self.meilleure_archi = self.archi.copy()
         self.meilleur_G, self.meilleur_SSL, self.meilleur_HPBW = self.G, self.SSL, self.HPBW
@@ -355,7 +365,7 @@ ACTIONS_J = torch.tensor([j for i in range(max_rings) for j in range(max_rings) 
 def masque_actions_depuis_etats(etats):
     """Masque des actions valides (batch x 20, booléens) calculé à partir des états : N = 10 x (5 premiers nombres)."""
     N = torch.round(etats[:, :max_rings] * 10)
-    return (N[:, ACTIONS_I] > 0) & (N[:, ACTIONS_J] < max_elements)
+    return (N[:, ACTIONS_I.to(N.device)] > 0) & (N[:, ACTIONS_J.to(N.device)] < max_elements)
 
 def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
     """Action de plus grande valeur Q (epsilon = 0). Avec le masque, les actions invalides sont exclues.
@@ -364,11 +374,11 @@ def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
     L'agent ne tourne donc plus en rond : chaque coup apporte une nouvelle mesure. Si tous les voisins sont déjà
     connus, on revient à l'action de plus grande valeur Q."""
     with torch.no_grad():
-        x = torch.as_tensor(etat, dtype=torch.float32).unsqueeze(0)
+        x = torch.as_tensor(etat, dtype=torch.float32, device=next(reseau.parameters()).device).unsqueeze(0)
         q = reseau(x)
         if utiliser_masque:
             q = q.masked_fill(~masque_actions_depuis_etats(x), -float('inf'))
-    q = q[0]
+    q = q[0].cpu()
     if env is not None:
         for a in torch.argsort(q, descending=True).tolist():
             if not env.action_valide(a):
@@ -384,14 +394,17 @@ def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
 
 
 # ===== BLOC COMMUN : evaluation_agent — identique dans DQN_training.py, test_model_DQN.py — ne pas modifier ici seul =====
-def evaluer_politique(politique, env, theta0_deg, N_tot, departs):
+def evaluer_politique(politique, env, theta0_deg, N_tot, departs, cache_commun=False):
     """Joue `politique` sur le problème (theta0_deg, N_tot) depuis chacun des `departs` (T coups chacun)
     et garde la meilleure architecture vue sur tous les départs.
-    politique(etat, env) -> action. Retourne un dictionnaire (archi, G, SSL, HPBW, nb_evaluations)."""
+    politique(etat, env) -> action. Retourne un dictionnaire (archi, G, SSL, HPBW, nb_evaluations).
+    cache_commun = True : les R départs partagent la mémoire des architectures déjà mesurées sur ce problème ;
+    une architecture n'est jamais mesurée (ni comptée) deux fois, comme pour les références."""
     meilleur = None
     nb_evaluations = 0
+    cache = {} if cache_commun else None
     for archi_depart in departs:
-        etat = env.reset(theta0_deg=theta0_deg, N_tot=N_tot, archi_depart=archi_depart)
+        etat = env.reset(theta0_deg=theta0_deg, N_tot=N_tot, archi_depart=archi_depart, cache=cache)
         fini = False
         while not fini:
             etat, _, fini, info = env.step(politique(etat, env))
@@ -462,7 +475,7 @@ def q_suivant_max(reseau, reseau_cible, etats_suivants, double_dqn, utiliser_mas
 
 def etape_apprentissage(reseau, reseau_cible, optimiseur, memoire):
     """Un pas de descente de gradient sur un batch tiré de la mémoire. Retourne la perte (Huber)."""
-    s, a, r, s2, fini = memoire.echantillon(TAILLE_BATCH)
+    s, a, r, s2, fini = (x.to(PERIPHERIQUE) for x in memoire.echantillon(TAILLE_BATCH))   # batch envoyé sur le GPU (ou CPU)
     q_joue = reseau(s).gather(1, a.unsqueeze(1)).squeeze(1)          # Q(s, a) des actions réellement jouées
     cible = cible_bellman(r, fini, q_suivant_max(reseau, reseau_cible, s2, DOUBLE_DQN, MASQUE_ACTIONS), GAMMA)
     perte = F.smooth_l1_loss(q_joue, cible)                          # perte de Huber (delta = 1)
@@ -490,11 +503,11 @@ for n in validation_N_tot:
     validation_departs.append(candidates[rng_validation.integers(len(candidates), size=R)])
 
 def score_validation(reseau):
-    """SSL moyen (meilleur vu sur R départs, politique gloutonne) sur les 20 problèmes de validation."""
+    """SSL moyen (meilleur vu sur R départs, politique gloutonne d'inférence) sur les problèmes de validation."""
     reseau.eval()
-    politique = lambda etat, env: action_gloutonne(reseau, etat, MASQUE_ACTIONS)
+    politique = lambda etat, env: action_gloutonne(reseau, etat, INFERENCE_MASQUE, env if INFERENCE_SANS_REVISITE else None)
     ssl = [evaluer_politique(politique, env_validation, validation_theta0[p], int(validation_N_tot[p]),
-                             validation_departs[p])["SSL"] for p in range(NB_PROBLEMES_VALIDATION)]
+                             validation_departs[p], INFERENCE_CACHE_COMMUN)["SSL"] for p in range(NB_PROBLEMES_VALIDATION)]
     reseau.train()
     return float(np.mean(ssl))
 
@@ -502,8 +515,8 @@ def score_validation(reseau):
 # === Création de l'agent ===
 env = EnvReseauAntennes(T=T, theta0_min_deg=THETA0_MIN_DEG, theta0_max_deg=THETA0_MAX_DEG, N_tot_min=N_TOT_MIN,
                         N_tot_max=N_TOT_MAX, recompense_invalide=RECOMPENSE_INVALIDE, graine=GRAINE)
-reseau = ReseauQ(TAILLE_ETAT, NB_ACTIONS, TAILLE_CACHEE)
-reseau_cible = ReseauQ(TAILLE_ETAT, NB_ACTIONS, TAILLE_CACHEE)
+reseau = ReseauQ(TAILLE_ETAT, NB_ACTIONS, TAILLE_CACHEE).to(PERIPHERIQUE)
+reseau_cible = ReseauQ(TAILLE_ETAT, NB_ACTIONS, TAILLE_CACHEE).to(PERIPHERIQUE)
 reseau_cible.load_state_dict(reseau.state_dict())     # au départ, le réseau cible est une copie du réseau Q
 reseau_cible.eval()
 optimiseur = torch.optim.Adam(reseau.parameters(), lr=LR)
@@ -511,8 +524,10 @@ memoire = MemoireRejeu(TAILLE_MEMOIRE, TAILLE_ETAT)
 nb_pas_total = N_EPISODES * T
 
 nb_parametres = sum(p.numel() for p in reseau.parameters())
-print(f"Réseau Q : {TAILLE_ETAT} → {TAILLE_CACHEE} → {TAILLE_CACHEE} → {NB_ACTIONS}, {nb_parametres} paramètres")
-print(f"{N_EPISODES} épisodes de {T} coups = {nb_pas_total} pas ; DOUBLE_DQN = {DOUBLE_DQN}, MASQUE_ACTIONS = {MASQUE_ACTIONS}\n")
+print(f"Réseau Q : {TAILLE_ETAT} → {TAILLE_CACHEE} → {TAILLE_CACHEE} → {NB_ACTIONS}, {nb_parametres} paramètres, calcul sur {PERIPHERIQUE}"
+      + (f" ({torch.cuda.get_device_name(0)})" if PERIPHERIQUE == "cuda" else ""))
+print(f"{N_EPISODES} épisodes de {T} coups = {nb_pas_total} pas ; DOUBLE_DQN = {DOUBLE_DQN}, MASQUE_ACTIONS = {MASQUE_ACTIONS}, "
+      f"SANS_REVISITE = {SANS_REVISITE}, RECOMPENSE_MEILLEUR = {RECOMPENSE_MEILLEUR}\n")
 
 courbes = np.full((5, N_EPISODES), np.nan)            # épisode, récompense totale, meilleur SSL, epsilon, perte moyenne
 SSL_depart_episodes = np.zeros(N_EPISODES)
@@ -544,8 +559,11 @@ for episode in range(1, N_EPISODES + 1):
         if np.random.rand() < epsilon:
             action = action_aleatoire(env, MASQUE_ACTIONS)               # exploration
         else:
-            action = action_gloutonne(reseau, etat, MASQUE_ACTIONS)      # exploitation
+            action = action_gloutonne(reseau, etat, MASQUE_ACTIONS, env if SANS_REVISITE else None)  # exploitation
+        meilleur_avant = env.meilleur_SSL
         etat_suivant, recompense, fini, info = env.step(action)
+        if RECOMPENSE_MEILLEUR and info["action_valide"]:
+            recompense = max(0.0, meilleur_avant - info["SSL"])          # seul un NOUVEAU record est récompensé
         memoire.ajouter(etat, action, recompense, etat_suivant, fini)
         etat = etat_suivant
         recompense_totale += recompense
@@ -586,6 +604,9 @@ config = {
     "ECHAUFFEMENT": ECHAUFFEMENT, "CLIP_GRADIENT": CLIP_GRADIENT, "GRAINE": GRAINE,
     "R": R, "VALIDATION_TOUS": VALIDATION_TOUS, "NB_PROBLEMES_VALIDATION": NB_PROBLEMES_VALIDATION,
     "GRAINE_VALIDATION": GRAINE_VALIDATION, "DOUBLE_DQN": DOUBLE_DQN, "MASQUE_ACTIONS": MASQUE_ACTIONS,
+    "SANS_REVISITE": SANS_REVISITE, "RECOMPENSE_MEILLEUR": RECOMPENSE_MEILLEUR,
+    "INFERENCE_MASQUE": INFERENCE_MASQUE, "INFERENCE_SANS_REVISITE": INFERENCE_SANS_REVISITE,
+    "INFERENCE_CACHE_COMMUN": INFERENCE_CACHE_COMMUN, "PERIPHERIQUE": PERIPHERIQUE,
     "validation_problemes": {"theta0_deg": validation_theta0.tolist(), "N_tot": validation_N_tot.tolist(),
                              "departs": [d.tolist() for d in validation_departs]},
     "resultats": {"meilleur_episode_validation": meilleur_episode_validation,
@@ -637,7 +658,8 @@ ax.legend(fontsize=8)
 axes[1, 2].axis('off')
 axes[1, 2].text(0.0, 0.9, f"Durée : {duree_entrainement / 60:.1f} min\n{N_EPISODES} épisodes, {nb_pas_total} pas\n"
                 f"gamma = {GAMMA}, lr = {LR}, batch = {TAILLE_BATCH}\nmémoire = {TAILLE_MEMOIRE}, cible tous les {SYNC_CIBLE} pas\n"
-                f"Double DQN = {DOUBLE_DQN}, masque = {MASQUE_ACTIONS}",
+                f"Double DQN = {DOUBLE_DQN}, masque = {MASQUE_ACTIONS}\n"
+                f"sans revisite = {SANS_REVISITE}, récompense meilleur = {RECOMPENSE_MEILLEUR}",
                 va='top', fontsize=10, color=gris)
 for ax in axes.flat:
     ax.grid(True, color='#e0e0e0', linewidth=0.8)

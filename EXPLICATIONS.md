@@ -669,3 +669,94 @@ avec le code du professeur, pour s'assurer que les SSL annoncés sont exacts. Du
 #### Questions probables du professeur
 1. **Que prouve le contrôle d ?** — Si une méthode trouvait un SSL plus bas que l'optimum exhaustif, l'optimum serait faux (ou les mesures incohérentes). Aucun cas n'est dans cette situation.
 2. **Résultat ?** — 6/6 PASS ; écart de re-mesure 0.
+
+---
+
+## Module 5 : les améliorations, mesurées une par une
+
+Fichiers modifiés : `livrable/DQN_training.py`, `livrable/test_model_DQN.py`, BLOCS COMMUNS `environnement`, `reseau_Q`, `evaluation_agent`
+(toutes les copies, dont `outils/env_antennes.py`), `outils/verifier_entrainement_DQN.py` (contrôle h), `README.md`, `requirements.txt`.
+
+### À quoi sert ce module
+Rendre l'agent plus précis. Point de départ (module 4, cas de test) : SSL moyen −18,35 dB pour un optimum de −21,54 dB.
+Chaque idée est un **drapeau** (True/False) du bloc d'hyperparamètres de `DQN_training.py`, enregistré dans `dqn_config.json` et relu par `test_model_DQN.py`.
+L'entraînement utilise maintenant la **carte graphique** (CUDA) si elle existe.
+
+### Carte des changements
+| Où | Ce qui change |
+|---|---|
+| Bloc d'hyperparamètres | Nouveaux drapeaux d'entraînement `SANS_REVISITE`, `RECOMPENSE_MEILLEUR` ; drapeaux d'inférence `INFERENCE_MASQUE`, `INFERENCE_SANS_REVISITE`, `INFERENCE_CACHE_COMMUN` ; `PERIPHERIQUE` (cuda ou cpu) ; validation sur 100 problèmes tous les 500 épisodes. |
+| BLOC `environnement` | `reset(..., cache=None)` : on peut donner la mémoire des architectures déjà mesurées sur ce problème. Sans ce paramètre, rien ne change. |
+| BLOC `reseau_Q` | `action_gloutonne(..., env)` : option « sans revisite » ; calcul sur le périphérique du réseau (GPU ou CPU). |
+| BLOC `evaluation_agent` | `evaluer_politique(..., cache_commun)` : les R départs partagent leur cache. |
+| Boucle d'entraînement | Réseaux et batchs envoyés sur `PERIPHERIQUE` ; récompense « meilleur » si le drapeau est activé. |
+| `test_model_DQN.py` | Relit les trois drapeaux d'inférence ; charge le modèle sur CPU (`map_location`). |
+
+### Les notions
+- **Masque d'actions** : on interdit à l'argmax de choisir un coup impossible (anneau vide, ou anneau d'arrivée plein).
+  *Au module 3, 55 % des coups de l'agent étaient invalides : il rejouait « 4→1 » alors que l'anneau 4 était vide, et perdait ses derniers coups.*
+- **Sans revisite** : parmi les coups classés par valeur Q décroissante, on joue le meilleur qui mène à une architecture **jamais mesurée**.
+  *L'agent ne fait plus « 1→2 puis 2→1 » en boucle : chaque coup apporte une nouvelle information.*
+- **Cache commun** : les 8 départs d'un même problème partagent la liste des architectures déjà mesurées. Mesuré : avec un cache par départ,
+  seules ≈ 98 des 168 évaluations étaient des architectures **différentes** (les départs retombent dans les mêmes vallées). Avec le cache commun : ≈ 167.
+  C'est aussi la règle de comptage des références (évaluations **distinctes**).
+- **Double DQN** : le réseau Q choisit a′, le réseau cible l'évalue ; corrige la surestimation des valeurs Q.
+- **Récompense « meilleur »** : r = max(0, meilleur SSL avant − SSL après) : seul un nouveau record est récompensé (le résultat d'un épisode est le meilleur vu).
+- **Variance d'entraînement** : deux entraînements identiques sauf la graine donnent des agents différents (jusqu'à 1,4 dB d'écart sur 100 problèmes).
+  Pour comparer deux réglages, il faut donc plusieurs graines et beaucoup de problèmes.
+- **GPU / CUDA** : la carte graphique NVIDIA calcule les multiplications de matrices du réseau. Ici le réseau est petit, le gain est limité ; le coût dominant reste le code du professeur (NumPy, sur CPU).
+
+### Les choix et pourquoi (avec les mesures)
+Toutes les comparaisons de cette partie sont faites **hors des cas de test** : 100 problèmes de validation (graine 47) et 100 problèmes de comparaison (graine 48, optimum exhaustif moyen −22,73 dB).
+
+**1. L'inférence (même réseau, celui du module 3, 100 cas de test, diagnostic) :**
+| Inférence | SSL moyen | < 0,5 dB | Évaluations |
+|---|---|---|---|
+| gloutonne simple (module 3) | −18,17 | 39 % | 66 |
+| + masque | −18,97 | 46 % | 77 |
+| + masque + sans revisite | −19,98 | 66 % | 167 |
+
+**2. Les drapeaux d'entraînement (3000 épisodes, 2 graines, validation 100 problèmes, meilleur point de la courbe) :**
+| Réglage | Graine 46 | Graine 146 |
+|---|---|---|
+| aucun (module 3) | −19,36 | −19,45 |
+| `MASQUE_ACTIONS` | −19,27 | −19,63 |
+| masque + `SANS_REVISITE` + `RECOMPENSE_MEILLEUR` | −19,78 | −19,67 |
+| `RECOMPENSE_MEILLEUR` seul | −19,15 | −18,99 |
+Au premier tour (validation à 20 problèmes), `DOUBLE_DQN` et γ = 0,95 n'ont pas mieux fait sur les 100 problèmes de comparaison (−17,90 et −18,66 dB contre −19,69 pour le module 3),
+et 12 000 épisodes n'ont pas dépassé ≈ −19,6 dB en validation. **Conclusion : aucun drapeau d'entraînement ne bat nettement l'écart dû à la graine** ; on les garde à False.
+
+**3. Le cache commun (100 problèmes de comparaison) :** module 3 −19,69 → **−19,84** ; masque −18,82 → −19,68 ; réglage D −19,42 → −19,71.
+Gain systématique, et les modèles deviennent beaucoup plus proches entre eux.
+
+**4. La validation à 100 problèmes** : avec 20 problèmes, le score de validation suivait surtout le hasard (corrélation faible avec les 100 problèmes de comparaison).
+Un ensemble de 8 réseaux (moyenne des Q) n'a apporté que −19,11 dB : écarté.
+
+**Réglage final** : drapeaux d'entraînement du module 3 (False), inférence masque + sans revisite + cache commun, validation 100 problèmes, GPU.
+
+### Résultats finaux (exécution réelle)
+Entraînement : 3000 épisodes sur GPU (RTX 4060 Laptop), validation −17,96 → −19,32 → −20,00 → **−20,48 (épisode 1500, retenu)** → −19,77 → −20,02 → −20,11 dB.
+Durée affichée 34,9 min, dont ≈ 17 min de mise en veille de l'ordinateur ; ≈ 18 min de calcul réel.
+
+Test (100 cas, une seule fois) :
+| Méthode | SSL moyen | SSL médian | Écart moyen | Écart médian | < 0,5 dB | Optimum exact | Évaluations |
+|---|---|---|---|---|---|---|---|
+| Optimum exhaustif | −21,54 | −18,51 | 0 | 0 | 100 % | 100 % | ≈ 4320 |
+| **DQN final** | **−19,87** | **−18,20** | **1,68** | **0,00** | **68 %** | **57 %** | **167** |
+| DQN module 3 | −18,35 | −17,61 | 3,19 | 1,10 | 40 % | 27 % | 78 |
+| Aléatoire (même budget) | −16,46 | −16,02 | 5,09 | 2,93 | 5 % | 4 % | 167 |
+| Glouton (même budget) | −16,47 | −16,04 | 5,08 | 3,38 | 19 % | 16 % | 167 |
+
+- Meilleur que le glouton dans 80 cas, égal dans 16, moins bon dans 4. 31 cas sous −20 dB (l'optimum lui-même n'y est que dans 37 cas).
+- L'agent trouve **l'optimum exact dans 57 cas sur 100** en mesurant ≈ 4 % des architectures.
+- Le SSL moyen ne peut pas dépasser −21,54 dB (c'est l'optimum) ; l'écart restant vient surtout des optimums très profonds (θ0 proche de 0° ou 180°, pire cas 22,3 dB).
+
+### Questions probables du professeur
+1. **Le masque et le « sans revisite », c'est encore du DQN ?** — Oui : l'ordre des coups vient toujours des valeurs Q. On interdit seulement les coups impossibles ou déjà connus, comme un ingénieur ne relancerait pas une simulation déjà faite.
+2. **Est-ce équitable vis-à-vis des références ?** — Oui : même nombre d'évaluations distinctes (167), même règle de comptage (une architecture déjà mesurée ne coûte rien).
+3. **Pourquoi les drapeaux d'entraînement ne sont-ils pas activés ?** — Mesurés sur 2 graines et 100 problèmes, leurs effets sont plus petits que la variation due à la graine ; on ne garde que ce qui est prouvé.
+4. **Pourquoi 100 problèmes de validation ?** — Avec 20, le modèle choisi était celui qui avait eu de la chance ; ses scores ne se retrouvaient pas sur d'autres problèmes.
+5. **Avez-vous réglé quelque chose sur les cas de test ?** — Non : tous les choix ont été faits sur la validation (graine 47) et la comparaison (graine 48). Le test final a été lancé une fois.
+6. **Pourquoi le GPU n'accélère-t-il pas énormément ?** — Le réseau (20 372 paramètres) et les batchs (64) sont petits, et chaque coup demande un calcul du SSL (NumPy, CPU). Le GPU accélère surtout les pas de gradient.
+7. **Pourquoi pas −20 dB de moyenne ?** — −19,87 dB, à 0,13 dB. La moyenne de l'optimum est −21,54 dB ; 63 cas sur 100 ont un optimum au-dessus de −20 dB, donc « tous les cas sous −20 dB » est physiquement impossible. Les pistes : plus de départs R (plus de budget) ou un entraînement plus long avec plusieurs graines.
+8. **Que montre l'histogramme des écarts ?** — Une barre à 0 (optimum exact, 57 %) et une petite queue de cas difficiles ; les références ont leur masse entre 2 et 6 dB.
