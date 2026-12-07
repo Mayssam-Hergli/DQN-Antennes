@@ -760,3 +760,47 @@ Test (100 cas, une seule fois) :
 6. **Pourquoi le GPU n'accélère-t-il pas énormément ?** — Le réseau (20 372 paramètres) et les batchs (64) sont petits, et chaque coup demande un calcul du SSL (NumPy, CPU). Le GPU accélère surtout les pas de gradient.
 7. **Pourquoi pas −20 dB de moyenne ?** — −19,87 dB, à 0,13 dB. La moyenne de l'optimum est −21,54 dB ; 63 cas sur 100 ont un optimum au-dessus de −20 dB, donc « tous les cas sous −20 dB » est physiquement impossible. Les pistes : plus de départs R (plus de budget) ou un entraînement plus long avec plusieurs graines.
 8. **Que montre l'histogramme des écarts ?** — Une barre à 0 (optimum exact, 57 %) et une petite queue de cas difficiles ; les références ont leur masse entre 2 et 6 dB.
+
+---
+
+## Module 5 bis : R = 16 départs, meilleure de 4 graines, nettoyage
+
+### Ce qui change
+| Fichier | Changement |
+|---|---|
+| `livrable/DQN_training.py` | `R = 16` (au lieu de 8). Options d'entraînement **retirées** : `DOUBLE_DQN`, `MASQUE_ACTIONS`, `SANS_REVISITE`, `RECOMPENSE_MEILLEUR` (mesurées au module 5 : aucun gain prouvé). `q_suivant_max(reseau_cible, s′)` = simple max du réseau cible ; `action_aleatoire(env)` = une des 20 actions au hasard. |
+| `livrable/cas_test_RL.py` | `R = 16`, donc budget des références B = 16 × 21 = **336** mesures (relancé : mêmes 100 cas, même optimum). |
+| `outils/verifier_entrainement_DQN.py` | Suit la nouvelle signature de `q_suivant_max`. |
+| `RAPPORT.md` | Nouveau : rapport de synthèse de tout le projet. |
+
+Les sections des modules 3 et 5 qui parlent de `DOUBLE_DQN`, `MASQUE_ACTIONS` (entraînement), `SANS_REVISITE` (entraînement) et `RECOMPENSE_MEILLEUR`
+décrivent des options qui **n'existent plus** dans le code : elles restent ici comme trace des mesures. À l'inférence, le masque, le « sans revisite »
+et le cache commun sont toujours là (drapeaux `INFERENCE_*`).
+
+### Les notions
+- **Budget** : R × (T + 1) = 16 × 21 = 336 mesures du SSL au plus par cas, soit ≈ 7,6 % des ≈ 4 320 architectures d'un cas.
+  Les références reçoivent **le même** budget : la comparaison reste équitable.
+- **Choix de la graine sur la validation** : on entraîne 4 fois (graines 46, 146, 246, 346) et on garde le réseau qui a le meilleur score sur
+  les 100 problèmes de validation. Le test n'intervient jamais dans ce choix.
+
+### Les choix et pourquoi
+- **Pourquoi 16 départs ?** Avec le cache commun, chaque départ apporte des architectures nouvelles : doubler les départs double l'exploration.
+  Proposé à l'équipe, qui l'a accepté.
+- **Pourquoi retirer les options ?** Une option sans effet prouvé est du code à expliquer et un risque d'erreur, sans bénéfice.
+- **Graine 46 retenue** (validation −21,23 dB, contre −21,03 / −20,87 / −20,75) ; c'est la graine par défaut, donc `DQN_training.py` reproduit ce modèle.
+
+### Résultats (exécution réelle, 100 cas de test)
+| Méthode | SSL moyen | Écart moyen | Écart médian | < 0,5 dB | Optimum exact | Mesures |
+|---|---|---|---|---|---|---|
+| Optimum exhaustif | −21,54 | 0 | 0 | 100 % | 100 % | ≈ 4 320 |
+| **DQN final** | **−20,72** | **0,82** | **0,00** | **78 %** | **67 %** | 328 |
+| Glouton (même budget) | −17,46 | 4,09 | 1,97 | 30 % | 26 % | 328 |
+| Aléatoire (même budget) | −17,37 | 4,18 | 2,44 | 15 % | 12 % | 328 |
+
+Durées : `cas_test_RL.py` 14,7 min ; `DQN_training.py` ≈ 21 min sur GPU ; `test_model_DQN.py` 1,5 min.
+
+### Questions probables du professeur
+1. **Le budget a doublé : est-ce encore une comparaison juste ?** — Oui, les références ont exactement le même nombre de mesures (328 par cas, ou 336).
+2. **Pourquoi pas encore plus de départs ?** — Plus de départs = plus de mesures ; à la limite on refait la recherche exhaustive. 336 mesures, c'est ≈ 7,6 % de l'espace.
+3. **Le choix de la graine, n'est-ce pas de la triche ?** — Non : le choix est fait sur la validation (graine 47), jamais sur les cas de test, qui n'ont été joués qu'une fois.
+4. **Pourquoi avoir supprimé Double DQN ?** — Mesuré : −17,90 dB contre −19,69 dB sans, sur 100 problèmes. Aucune raison de le garder.

@@ -54,15 +54,12 @@ ECHAUFFEMENT = 1000           # pas d'apprentissage tant que la mémoire contien
 CLIP_GRADIENT = 10.0          # norme maximale du gradient (évite les mises à jour explosives)
 GRAINE = 46                   # graine de random, NumPy, PyTorch et de l'environnement
 # --- validation (choix du modèle, jamais sur les cas de test) ---
-R = 8                         # nombre de départs aléatoires par problème (politique gloutonne, epsilon = 0)
+R = 16                        # nombre de départs aléatoires par problème (politique gloutonne, epsilon = 0) ; 8 aux modules 3-5
 VALIDATION_TOUS = 500         # validation tous les VALIDATION_TOUS épisodes (et avant l'entraînement)
 NB_PROBLEMES_VALIDATION = 100 # problèmes fixes de validation (20 au module 3 : trop peu, le choix du modèle suivait le bruit)...
 GRAINE_VALIDATION = 47        # ... tirés avec leur propre graine (différente des cas de test)
-# --- améliorations du module 5 (toutes désactivées ici) ---
-DOUBLE_DQN = False            # True : Double DQN (le réseau Q choisit a', le réseau cible l'évalue)
-MASQUE_ACTIONS = False        # True : les actions invalides sont interdites au lieu d'être pénalisées
-SANS_REVISITE = False         # True : l'action gloutonne ne revient jamais sur une architecture déjà mesurée dans l'épisode
-RECOMPENSE_MEILLEUR = False   # True : récompense = amélioration du MEILLEUR SSL vu, max(0, meilleur_avant − SSL_après)
+# (module 5 : Double DQN, masque et « sans revisite » à l'entraînement, récompense « meilleur » ont été mesurés
+#  sur 2 graines et 100 problèmes : aucun gain au-delà du hasard de la graine → retirés, voir JOURNAL.md)
 # --- inférence (validation ici, test dans test_model_DQN.py) : indépendante des options d'entraînement ci-dessus ---
 INFERENCE_MASQUE = True       # True : à l'inférence, les actions invalides sont exclues de l'argmax
 INFERENCE_SANS_REVISITE = True   # True : à l'inférence, l'agent ne revient jamais sur une architecture déjà mesurée
@@ -458,26 +455,16 @@ def cible_bellman(recompenses, finis, q_suivant_max, gamma):
     """Cible de Bellman : r + gamma * (1 - fini) * max_a' Q_cible(s', a'). Si fini = 1, il n'y a pas de futur : cible = r."""
     return recompenses + gamma * (1.0 - finis) * q_suivant_max
 
-def q_suivant_max(reseau, reseau_cible, etats_suivants, double_dqn, utiliser_masque):
-    """max_a' Q(s', a') estimé par le réseau cible (DQN classique), ou Double DQN si demandé."""
+def q_suivant_max(reseau_cible, etats_suivants):
+    """max_a' Q_cible(s', a') : la meilleure valeur future estimée par le réseau cible (DQN classique)."""
     with torch.no_grad():
-        q_cible = reseau_cible(etats_suivants)
-        masque = masque_actions_depuis_etats(etats_suivants) if utiliser_masque else None
-        if masque is not None:
-            q_cible = q_cible.masked_fill(~masque, -float('inf'))
-        if not double_dqn:
-            return q_cible.max(dim=1).values
-        q_en_ligne = reseau(etats_suivants)                  # Double DQN : le réseau Q choisit a'...
-        if masque is not None:
-            q_en_ligne = q_en_ligne.masked_fill(~masque, -float('inf'))
-        a_etoile = q_en_ligne.argmax(dim=1, keepdim=True)
-        return q_cible.gather(1, a_etoile).squeeze(1)       # ... et le réseau cible l'évalue
+        return reseau_cible(etats_suivants).max(dim=1).values
 
 def etape_apprentissage(reseau, reseau_cible, optimiseur, memoire):
     """Un pas de descente de gradient sur un batch tiré de la mémoire. Retourne la perte (Huber)."""
     s, a, r, s2, fini = (x.to(PERIPHERIQUE) for x in memoire.echantillon(TAILLE_BATCH))   # batch envoyé sur le GPU (ou CPU)
     q_joue = reseau(s).gather(1, a.unsqueeze(1)).squeeze(1)          # Q(s, a) des actions réellement jouées
-    cible = cible_bellman(r, fini, q_suivant_max(reseau, reseau_cible, s2, DOUBLE_DQN, MASQUE_ACTIONS), GAMMA)
+    cible = cible_bellman(r, fini, q_suivant_max(reseau_cible, s2), GAMMA)
     perte = F.smooth_l1_loss(q_joue, cible)                          # perte de Huber (delta = 1)
     optimiseur.zero_grad()
     perte.backward()
@@ -485,10 +472,8 @@ def etape_apprentissage(reseau, reseau_cible, optimiseur, memoire):
     optimiseur.step()
     return perte.item()
 
-def action_aleatoire(env, utiliser_masque):
-    """Action d'exploration : au hasard parmi les 20 (ou parmi les valides si le masque est activé)."""
-    if utiliser_masque:
-        return int(np.random.choice(np.flatnonzero(env.masque_actions_valides())))
+def action_aleatoire(env):
+    """Action d'exploration : au hasard parmi les 20."""
     return int(np.random.randint(env.nb_actions))
 
 
@@ -526,8 +511,8 @@ nb_pas_total = N_EPISODES * T
 nb_parametres = sum(p.numel() for p in reseau.parameters())
 print(f"Réseau Q : {TAILLE_ETAT} → {TAILLE_CACHEE} → {TAILLE_CACHEE} → {NB_ACTIONS}, {nb_parametres} paramètres, calcul sur {PERIPHERIQUE}"
       + (f" ({torch.cuda.get_device_name(0)})" if PERIPHERIQUE == "cuda" else ""))
-print(f"{N_EPISODES} épisodes de {T} coups = {nb_pas_total} pas ; DOUBLE_DQN = {DOUBLE_DQN}, MASQUE_ACTIONS = {MASQUE_ACTIONS}, "
-      f"SANS_REVISITE = {SANS_REVISITE}, RECOMPENSE_MEILLEUR = {RECOMPENSE_MEILLEUR}\n")
+print(f"{N_EPISODES} épisodes de {T} coups = {nb_pas_total} pas ; inférence : R = {R} départs, masque = {INFERENCE_MASQUE}, "
+      f"sans revisite = {INFERENCE_SANS_REVISITE}, cache commun = {INFERENCE_CACHE_COMMUN}\n")
 
 courbes = np.full((5, N_EPISODES), np.nan)            # épisode, récompense totale, meilleur SSL, epsilon, perte moyenne
 SSL_depart_episodes = np.zeros(N_EPISODES)
@@ -557,13 +542,10 @@ for episode in range(1, N_EPISODES + 1):
     while not fini:
         epsilon = valeur_epsilon(pas, nb_pas_total, EPS_DEBUT, EPS_FIN, FRACTION_EXPLORATION)
         if np.random.rand() < epsilon:
-            action = action_aleatoire(env, MASQUE_ACTIONS)               # exploration
+            action = action_aleatoire(env)                               # exploration
         else:
-            action = action_gloutonne(reseau, etat, MASQUE_ACTIONS, env if SANS_REVISITE else None)  # exploitation
-        meilleur_avant = env.meilleur_SSL
+            action = action_gloutonne(reseau, etat)                      # exploitation
         etat_suivant, recompense, fini, info = env.step(action)
-        if RECOMPENSE_MEILLEUR and info["action_valide"]:
-            recompense = max(0.0, meilleur_avant - info["SSL"])          # seul un NOUVEAU record est récompensé
         memoire.ajouter(etat, action, recompense, etat_suivant, fini)
         etat = etat_suivant
         recompense_totale += recompense
@@ -603,8 +585,7 @@ config = {
     "EPS_DEBUT": EPS_DEBUT, "EPS_FIN": EPS_FIN, "FRACTION_EXPLORATION": FRACTION_EXPLORATION,
     "ECHAUFFEMENT": ECHAUFFEMENT, "CLIP_GRADIENT": CLIP_GRADIENT, "GRAINE": GRAINE,
     "R": R, "VALIDATION_TOUS": VALIDATION_TOUS, "NB_PROBLEMES_VALIDATION": NB_PROBLEMES_VALIDATION,
-    "GRAINE_VALIDATION": GRAINE_VALIDATION, "DOUBLE_DQN": DOUBLE_DQN, "MASQUE_ACTIONS": MASQUE_ACTIONS,
-    "SANS_REVISITE": SANS_REVISITE, "RECOMPENSE_MEILLEUR": RECOMPENSE_MEILLEUR,
+    "GRAINE_VALIDATION": GRAINE_VALIDATION,
     "INFERENCE_MASQUE": INFERENCE_MASQUE, "INFERENCE_SANS_REVISITE": INFERENCE_SANS_REVISITE,
     "INFERENCE_CACHE_COMMUN": INFERENCE_CACHE_COMMUN, "PERIPHERIQUE": PERIPHERIQUE,
     "validation_problemes": {"theta0_deg": validation_theta0.tolist(), "N_tot": validation_N_tot.tolist(),
@@ -658,8 +639,8 @@ ax.legend(fontsize=8)
 axes[1, 2].axis('off')
 axes[1, 2].text(0.0, 0.9, f"Durée : {duree_entrainement / 60:.1f} min\n{N_EPISODES} épisodes, {nb_pas_total} pas\n"
                 f"gamma = {GAMMA}, lr = {LR}, batch = {TAILLE_BATCH}\nmémoire = {TAILLE_MEMOIRE}, cible tous les {SYNC_CIBLE} pas\n"
-                f"Double DQN = {DOUBLE_DQN}, masque = {MASQUE_ACTIONS}\n"
-                f"sans revisite = {SANS_REVISITE}, récompense meilleur = {RECOMPENSE_MEILLEUR}",
+                f"inférence : R = {R}, masque = {INFERENCE_MASQUE}\n"
+                f"sans revisite = {INFERENCE_SANS_REVISITE}, cache commun = {INFERENCE_CACHE_COMMUN}",
                 va='top', fontsize=10, color=gris)
 for ax in axes.flat:
     ax.grid(True, color='#e0e0e0', linewidth=0.8)

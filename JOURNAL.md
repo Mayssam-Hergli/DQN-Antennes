@@ -143,3 +143,17 @@ Contrôles : blocs identiques, verifier_env 8/8, verifier_entrainement 7/7, veri
 
 **Observations :** −20 dB de moyenne manqué de 0,13 dB ; l'écart restant est concentré sur les optimums très profonds (θ0 ≈ 0°/180°).
 Les machines se sont mises en veille deux fois pendant les essais (sauts d'horloge dans les journaux).
+
+## Module 5 bis — R = 16, meilleure de 4 graines, nettoyage, rapport (2026-12-07)
+**Fait (accord de l'équipe pour R = 16) :**
+- R = 16 départs (DQN_training.py, cas_test_RL.py → références à B = 336, relancées : 14,7 min, mêmes cas, même optimum).
+- Retrait des options d'entraînement sans gain prouvé : DOUBLE_DQN, MASQUE_ACTIONS, SANS_REVISITE, RECOMPENSE_MEILLEUR.
+- 4 entraînements GPU en parallèle (≈ 20-21 min chacun) ; meilleure validation : g46 −21,23 (ép. 1500), g146 −21,03, g246 −20,87, g346 −20,75.
+  Graine 46 retenue (= graine par défaut ; script identique à l'octet près à celui de l'essai).
+- `RAPPORT.md` : synthèse du projet.
+- CLAUDE.md §5 indique toujours « R = 8 » : modification refusée à l'outil (le fichier ne se modifie que sur demande explicite) → à mettre à jour par l'équipe.
+
+**Résultats (sortie réelle, 100 cas de test) :** DQN **−20,72 dB** (médian −18,28), écart moyen 0,82 dB, médian 0,00, 78 % à < 0,5 dB, **optimum exact 67 %**,
+328 mesures, 0,36 s par cas. Même budget : aléatoire −17,37, glouton −17,46. B = 336 : aléatoire −17,72, glouton −17,71.
+Meilleur que le glouton 68, égal 28, moins bon 4. Pire écart 16,20 dB (cas 75).
+Contrôles : blocs identiques, env 8/8, cas_test 5/5, entraînement 7/7, test 6/6.

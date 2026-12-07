@@ -31,9 +31,9 @@ theta0_min_deg = 0       # theta0 tiré uniformément dans [0°, 180°], arrondi
 theta0_max_deg = 180
 N_tot_min = 8            # N_tot tiré uniformément (entier) dans [8, 42]
 N_tot_max = 42
-R = 8                    # nombre de départs de l'agent DQN à l'inférence (CLAUDE.md §5)
+R = 16                   # nombre de départs de l'agent DQN à l'inférence (8 aux modules 2-5)
 T = 20                   # nombre de coups par épisode
-B = R * (T + 1)          # budget = 8 x 21 = 168 évaluations du SSL : le maximum que le DQN utilisera
+B = R * (T + 1)          # budget = 16 x 21 = 336 évaluations du SSL : le maximum que le DQN utilisera
                          # (à chaque départ : 1 mesure de l'architecture de départ + 20 coups)
 seuil_dB = 0.5           # un résultat est « proche de l'optimum » s'il est à moins de 0.5 dB de l'optimum
 ###########################

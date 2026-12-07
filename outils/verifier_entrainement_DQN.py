@@ -106,7 +106,7 @@ print(f"cible = {[round(x, 4) for x in cible.tolist()]} (attendu [1 + 0.9·10, 2
 torch.manual_seed(0)
 r1, r2 = ReseauQ(), ReseauQ()
 x = torch.rand(7, 9)
-ok_max = torch.allclose(ns["q_suivant_max"](r1, r2, x, False, False), r2(x).max(dim=1).values)
+ok_max = torch.allclose(ns["q_suivant_max"](r2, x), r2(x).max(dim=1).values)
 print(f"q_suivant_max = max_a' du réseau cible : {bool(ok_max)}")
 bilan("d. cible de Bellman correcte, sans terme gamma·max quand fini = 1",
       torch.allclose(cible, torch.tensor([10.0, 2.0, -2.8])) and ok_max)
@@ -118,7 +118,7 @@ modele.load_state_dict(torch.load(os.path.join(dossier_livrable, "dqn_model.pth"
 modele.eval()
 val = config["validation_problemes"]
 # même politique que la validation : options d'inférence (ou d'entraînement pour une configuration du module 3)
-masque = config.get("INFERENCE_MASQUE", config["MASQUE_ACTIONS"])
+masque = config.get("INFERENCE_MASQUE", config.get("MASQUE_ACTIONS", False))
 sans_revisite = config.get("INFERENCE_SANS_REVISITE", config.get("SANS_REVISITE", False))
 politique_dqn = lambda etat, env: action_gloutonne(modele, etat, masque, env if sans_revisite else None)
 

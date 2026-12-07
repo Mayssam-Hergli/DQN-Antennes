@@ -19,6 +19,7 @@ DQN-Antennes/
 ├── README.md              ← ce fichier
 ├── EXPLICATIONS.md        ← explication détaillée de chaque fichier (pour la soutenance)
 ├── JOURNAL.md             ← journal de bord : ce qui a été fait à chaque module
+├── RAPPORT.md             ← rapport de synthèse : démarche, essais, résultat final
 ├── requirements.txt       ← dépendances Python (versions figées)
 ├── prof/                  ← scripts originaux du professeur (jamais modifiés)
 ├── livrable/              ← scripts livrés, à lancer dans l'ordre
@@ -44,9 +45,9 @@ python -m venv .venv
 Depuis le dossier `livrable/`, dans l'ordre :
 ```powershell
 cd livrable
-..\.venv\Scripts\python.exe cas_test_RL.py      # 1. cas de test + optimum exhaustif + références (≈ 6 min)
-..\.venv\Scripts\python.exe DQN_training.py     # 2. entraînement de l'agent DQN (≈ 5 à 12 min selon l'ordinateur)
-..\.venv\Scripts\python.exe test_model_DQN.py    # 3. évaluation sur les cas de test, comparaison aux références, figures (≈ 3 min)
+..\.venv\Scripts\python.exe cas_test_RL.py      # 1. cas de test + optimum exhaustif + références (≈ 15 min)
+..\.venv\Scripts\python.exe DQN_training.py     # 2. entraînement de l'agent DQN (≈ 20 min sur GPU)
+..\.venv\Scripts\python.exe test_model_DQN.py    # 3. évaluation sur les cas de test, comparaison aux références, figures (≈ 2 min)
 ```
 
 Vérifications de développement (dossier `outils/`) :
