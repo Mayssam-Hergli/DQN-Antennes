@@ -163,6 +163,7 @@ def mesurer(archi, theta0_deg):
 # ===== FIN BLOC COMMUN =====
 
 
+# ===== BLOC COMMUN : references — identique dans cas_test_RL.py, test_model_DQN.py — ne pas modifier ici seul =====
 # === Toutes les architectures possibles ===
 # 11^5 = 161 051 vecteurs [N1..N5] avec chaque Ni dans 0..10, rangés dans l'ordre « lexicographique »
 # ([0,0,0,0,0], [0,0,0,0,1], ..., [10,10,10,10,10]). C'est l'ordre d'énumération utilisé partout.
@@ -265,6 +266,7 @@ def recherche_gloutonne(theta0_deg, N_tot, budget):
                 break
             courante, SSL_courant = meilleur_voisin, SSL_meilleur_voisin
     return ev, nb_departs - 1
+# ===== FIN BLOC COMMUN =====
 
 
 # === Tirage des cas de test ===

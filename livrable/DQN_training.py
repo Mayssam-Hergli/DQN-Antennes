@@ -357,14 +357,29 @@ def masque_actions_depuis_etats(etats):
     N = torch.round(etats[:, :max_rings] * 10)
     return (N[:, ACTIONS_I] > 0) & (N[:, ACTIONS_J] < max_elements)
 
-def action_gloutonne(reseau, etat, utiliser_masque=False):
-    """Action de plus grande valeur Q (epsilon = 0). Avec le masque, les actions invalides sont exclues."""
+def action_gloutonne(reseau, etat, utiliser_masque=False, env=None):
+    """Action de plus grande valeur Q (epsilon = 0). Avec le masque, les actions invalides sont exclues.
+    Option « sans revisite » (env donné) : on parcourt les actions de la meilleure valeur Q à la moins bonne et on garde
+    la première action valide qui mène à une architecture PAS ENCORE MESURÉE dans l'épisode (env.cache).
+    L'agent ne tourne donc plus en rond : chaque coup apporte une nouvelle mesure. Si tous les voisins sont déjà
+    connus, on revient à l'action de plus grande valeur Q."""
     with torch.no_grad():
         x = torch.as_tensor(etat, dtype=torch.float32).unsqueeze(0)
         q = reseau(x)
         if utiliser_masque:
             q = q.masked_fill(~masque_actions_depuis_etats(x), -float('inf'))
-    return int(torch.argmax(q[0]))
+    q = q[0]
+    if env is not None:
+        for a in torch.argsort(q, descending=True).tolist():
+            if not env.action_valide(a):
+                continue
+            i, j = env.actions[a]
+            suivante = env.archi.copy()
+            suivante[i] -= 1
+            suivante[j] += 1
+            if tuple(int(n) for n in suivante) not in env.cache:
+                return a
+    return int(torch.argmax(q))
 # ===== FIN BLOC COMMUN =====
 
 

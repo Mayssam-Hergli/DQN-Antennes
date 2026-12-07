@@ -558,3 +558,114 @@ Il vérifie les briques de l'entraînement (réseau, mémoire, ε, cible de Bell
 3. **Le fichier `dqn_model.pth` est-il bien le meilleur modèle de validation ?** — Oui : le test e retrouve le score enregistré à 10⁻⁹ près.
 4. **Pourquoi comparer à un agent aléatoire ?** — C'est le minimum à battre : si l'agent entraîné ne fait pas mieux que des coups au hasard, il n'a rien appris.
 5. **Peut-on relancer le test et obtenir la même chose ?** — Oui : graines fixes et politique déterministe ; le test e le vérifie.
+
+---
+
+## Module 4 : l'évaluation de l'agent sur les cas de test
+
+Deux fichiers : `livrable/test_model_DQN.py` (script livré, le troisième à lancer) et `outils/verifier_test_DQN.py` (contrôles).
+Deux petites modifications ailleurs, sans changement de comportement :
+- `livrable/cas_test_RL.py` : le code des références (évaluateur avec budget, recherches exhaustive, aléatoire et gloutonne) est maintenant entouré
+  des marqueurs `BLOC COMMUN : references`, parce qu'il est **recopié** dans `test_model_DQN.py`. Seules deux lignes de commentaire ont été ajoutées.
+- BLOC COMMUN `reseau_Q` : `action_gloutonne` accepte un paramètre optionnel `env` (option « sans revisite », expliquée au module 5).
+  Sans ce paramètre, elle fait exactement la même chose qu'avant.
+
+### Fichier `livrable/test_model_DQN.py`
+
+#### À quoi sert ce fichier
+C'est **l'examen final** de l'agent. Il recharge le réseau entraîné (`dqn_model.pth`) et ses réglages (`dqn_config.json`), le fait jouer sur les
+**100 cas de test** de `cas_test_RL.py` (jamais vus pendant l'entraînement), puis compare son SSL à l'optimum exact et aux deux références.
+Il enregistre les résultats (.npy et .mat) et deux figures. Durée mesurée : 3,0 min.
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–29 | Imports, bandeau « NOUVELLE EXÉCUTION », liste des fichiers lus et produits. |
+| 31–43 | Paramètres modifiables (graine 46, seuil 0,5 dB, cas dont on trace le diagramme), graines, un thread CPU, dossier du script. |
+| 45–163 | BLOCS COMMUNS `parametres_physiques`, `calcul_AF_performance_metrics` (code du professeur, mot pour mot) et `mesurer`. |
+| 166–300 | BLOC COMMUN `environnement` : la classe `EnvReseauAntennes` du module 1. |
+| 303–352 | BLOC COMMUN `reseau_Q` : le réseau Q, le masque des actions et `action_gloutonne`. |
+| 355–373 | BLOC COMMUN `evaluation_agent` : `evaluer_politique` (R départs, on garde la meilleure architecture vue). |
+| 376–479 | BLOC COMMUN `references` (copié de `cas_test_RL.py`) : évaluateur avec budget, recherches exhaustive, aléatoire et gloutonne. |
+| 482–506 | Lecture de `dqn_config.json`, reconstruction du réseau Q et de la politique gloutonne, lecture des cas de test. |
+| 509–538 | **Boucle sur les 100 cas** : le DQN joue depuis R = 8 départs, puis l'aléatoire et le glouton jouent avec **le même nombre d'évaluations** que le DQN. |
+| 541–544 | Enregistrement de `dqn_resultats_test` (12 × M) et `dqn_architectures_test` (5 × M) en .npy et .mat. |
+| 547–573 | Tableau des métriques (CLAUDE.md §6) et quelques chiffres complémentaires. |
+| 576–603 | Figure `dqn_test_comparaison.png` : SSL par cas, histogramme des écarts à l'optimum. |
+| 606–646 | Figure `dqn_test_diagramme.png` : diagramme de rayonnement du cas du cours (optimum, DQN, architecture du cours), puis `plt.show()`. |
+
+#### Les notions
+- **Inférence** : utiliser le réseau entraîné **sans** l'entraîner. ε = 0 (aucun coup au hasard), pas de mémoire de rejeu, pas de gradient (`reseau.eval()`, `torch.no_grad()`).
+  *Pour un cas (θ0 = 176,22°, N_tot = 24), l'agent part de 8 architectures aléatoires, joue 20 déplacements depuis chacune, et rend la meilleure architecture vue.*
+- **Ensemble de test** : des problèmes que l'agent n'a jamais vus et qui n'ont servi à **aucun choix** (ni de modèle, ni d'hyperparamètre).
+  C'est la seule note honnête de sa capacité à résoudre un **nouveau** problème.
+- **Budget d'évaluations** : le nombre de fois qu'on appelle le code du professeur pour mesurer un SSL. C'est le vrai coût d'une méthode (le réseau Q, lui, coûte quelques microsecondes).
+  Comparer deux méthodes sans le même budget n'a pas de sens : une recherche exhaustive (≈ 4320 évaluations par cas) trouve toujours l'optimum.
+- **Écart à l'optimum** = SSL trouvé − SSL optimal (≥ 0, en dB). 0 = optimum exact trouvé.
+- **Moyenne et médiane** : quelques cas ont un optimum très profond (jusqu'à −51,6 dB, θ0 proche de 0° ou 180°). Ils tirent la moyenne ; la médiane montre le cas « typique ».
+
+#### Les choix et pourquoi
+- **Tout est reconstruit depuis `dqn_config.json`** (taille du réseau, T, R, options de masque et de revisite) : le script de test ne peut pas
+  utiliser par erreur d'autres réglages que ceux de l'entraînement.
+- **Deux comparaisons à budget égal.** (1) Les références de `cas_test_RL.py` à **B = 168** évaluations (le maximum que peut utiliser le DQN : 8 × 21).
+  (2) Les mêmes références relancées **cas par cas avec exactement le nombre d'évaluations utilisé par le DQN** : c'est la comparaison la plus juste,
+  car le DQN n'utilise pas toujours tout son budget.
+- **Les départs de l'agent sont tirés avec la graine 46** : le résultat est reproductible, et indépendant des départs de validation (graine 47).
+- **Le diagramme du cas du cours** (θ0 = 112,36°, N_tot = 28) : on le connaît depuis le TP FFNN, c'est donc le meilleur exemple pour la soutenance.
+  On y superpose l'architecture du cours `[6,6,6,5,5]`, l'optimum exact et l'architecture du DQN, toutes mesurées avec le code du professeur.
+
+#### Résultats (exécution réelle, modèle du module 3, inférence du cahier des charges : sans masque, sans « sans revisite »)
+| Méthode | SSL moyen | SSL médian | Écart moyen | Écart médian | < 0,5 dB | Optimum exact | Évaluations |
+|---|---|---|---|---|---|---|---|
+| Optimum exhaustif | −21,54 | −18,51 | 0 | 0 | 100 % | 100 % | ≈ 4320 |
+| **Agent DQN** | **−18,35** | **−17,61** | **3,19** | **1,10** | **40 %** | **27 %** | **78** |
+| Aléatoire (même nb d'évaluations que le DQN) | −15,06 | −15,15 | 6,49 | 4,22 | 6 % | 3 % | 78 |
+| Glouton (même nb d'évaluations que le DQN) | −14,35 | −14,20 | 7,19 | 4,35 | 2 % | 2 % | 78 |
+| Aléatoire (B = 168) | −16,68 | −16,39 | 4,86 | 3,01 | 12 % | 8 % | 168 |
+| Glouton (B = 168) | −16,97 | −16,40 | 4,58 | 2,87 | 24 % | 18 % | 168 |
+
+- Le DQN bat le glouton (même budget) dans **92 cas sur 100**, égalité dans 2, moins bon dans 6. Il bat même les deux références qui ont **deux fois plus** d'évaluations.
+- G est bien conservé (écart max à 20·log10(N_tot) : 0,0004 dB, propriété P1). Temps : 0,68 s par cas pour le DQN.
+- Cas du cours : DQN `[7,10,10,1,0]` −17,05 dB, à 0,07 dB de l'optimum `[7,6,6,6,3]` (−17,12 dB) ; l'architecture du cours `[6,6,6,5,5]` donne −9,58 dB.
+- **Point faible** : les cas à optimum très profond (θ0 proche de 0° ou 180°). Les 15 cas les plus profonds représentent **la moitié** de l'écart total.
+  Exemple : cas 40 (θ0 = 176,22°, N_tot = 24), DQN `[8,9,6,1,0]` −25,28 dB, alors que l'optimum `[9,9,6,0,0]` −51,62 dB est **à un seul déplacement** (4→1) :
+  l'agent tourne en rond au lieu d'essayer ce voisin. C'est ce que corrigent les améliorations du module 5.
+- Remarque : avec 78 évaluations, le glouton fait **moins bien** que l'aléatoire. Il dépense ≈ 20 évaluations par pas pour mesurer tout le voisinage, donc il fait très peu de pas.
+
+#### Questions probables du professeur
+1. **Pourquoi ne pas comparer seulement à l'optimum ?** — L'optimum coûte ≈ 4320 évaluations par cas, le DQN 78. Il faut aussi des méthodes simples au même budget pour savoir si l'apprentissage apporte quelque chose.
+2. **Le DQN a-t-il vu ces cas ?** — Non : entraînement sur des problèmes tirés au hasard, choix du modèle sur la validation (graine 47), test une seule fois ici.
+3. **Pourquoi relancer les références dans ce script ?** — Pour leur donner exactement le même nombre d'évaluations que le DQN, cas par cas, en plus de la comparaison à B = 168.
+4. **Comment vérifiez-vous que les SSL affichés sont justes ?** — `outils/verifier_test_DQN.py` re-mesure chaque architecture du DQN avec le code du professeur (écart 0) et vérifie qu'aucune méthode ne « bat » l'optimum exact.
+5. **Pourquoi le gain G ne bouge-t-il pas ?** — Un déplacement garde N_tot constant ; le maximum du facteur de réseau vaut N_tot dans la direction θ0, donc G = 20·log10(N_tot) (écart mesuré 0,0004 dB).
+6. **Pourquoi la moyenne est-elle loin de la médiane ?** — Quelques cas (θ0 proche de 0° ou 180°) ont un optimum très profond ; les rater coûte 10 à 26 dB d'un coup.
+7. **Que veut dire « 40 % à moins de 0,5 dB » ?** — Dans 40 cas sur 100, le DQN trouve une architecture à moins de 0,5 dB de la meilleure possible ; or en moyenne seules 0,08 % des architectures sont dans cette zone.
+8. **Pourquoi le glouton est-il si mauvais avec 78 évaluations ?** — Chaque pas du glouton mesure jusqu'à 20 voisins : avec 78 évaluations, il ne fait que 3 ou 4 pas.
+
+### Fichier `outils/verifier_test_DQN.py`
+
+#### À quoi sert ce fichier
+Il contrôle les fichiers produits par `test_model_DQN.py` **sans relancer le test**. Surtout, il **re-mesure** chaque architecture trouvée par le DQN
+avec le code du professeur, pour s'assurer que les SSL annoncés sont exacts. Durée : ≈ 25 s.
+
+#### Carte du code
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–35 | Imports, bandeau, fonction `bilan` (affiche PASS / FAIL). |
+| 37–52 | Chargement des blocs communs extraits de `livrable/test_model_DQN.py` (donc le code livré) et des fichiers de résultats. |
+| 54–58 | a. Formes 12 × M et 5 × M, et contenus .npy = .mat. |
+| 60–64 | b. Architectures valides (somme N_tot, anneaux 0..10) et mêmes cas que `cas_test`. |
+| 66–71 | c. Re-mesure de G, SSL, HPBW avec le code du professeur. |
+| 73–75 | d. Aucune méthode n'est sous l'optimum exhaustif (sinon l'optimum ou une mesure serait faux). |
+| 77–78 | e. Le DQN n'a pas dépassé le budget B = R × (T + 1). |
+| 80–82 | f. G = 20·log10(N_tot) (propriété P1). |
+
+#### Les notions
+- **Re-mesure** : on ne fait pas confiance aux nombres enregistrés ; on recalcule avec la fonction de référence et on compare.
+
+#### Les choix et pourquoi
+- Le code est **extrait** du script livré (et non recopié) : on teste exactement ce qui sera rendu au professeur.
+
+#### Questions probables du professeur
+1. **Que prouve le contrôle d ?** — Si une méthode trouvait un SSL plus bas que l'optimum exhaustif, l'optimum serait faux (ou les mesures incohérentes). Aucun cas n'est dans cette situation.
+2. **Résultat ?** — 6/6 PASS ; écart de re-mesure 0.

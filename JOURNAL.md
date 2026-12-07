@@ -92,3 +92,28 @@
 - La validation descend encore à l'épisode 3000 (meilleur score = dernier) → « plus d'épisodes » est aussi un candidat du module 5.
 - Le DQN n'utilise que 76 des 168 évaluations du budget : au module 4, comparer aussi les références au **même nombre réel** d'évaluations.
 - Un seul problème de validation est « presque équivalent » à un cas de test (N_tot = 24, sin θ0 identique à 10⁻³ près : 92,37° vs 88,98°) ; aucun n'est identique.
+
+## Module 4 — Évaluation de l'agent sur les cas de test (2026-12-07)
+**Fait :**
+- `livrable/test_model_DQN.py` : reconstruit le réseau et la politique depuis `dqn_config.json`, joue les 100 cas de test (R = 8 départs, graine 46),
+  relance l'aléatoire et le glouton **au même nombre d'évaluations que le DQN, cas par cas**, reprend les références à B = 168,
+  enregistre `dqn_resultats_test` (12 × M) et `dqn_architectures_test` (5 × M) en .npy/.mat, figures `dqn_test_comparaison.png` et `dqn_test_diagramme.png`.
+- Nouveau BLOC COMMUN `references` (`cas_test_RL.py` ↔ `test_model_DQN.py`) : seulement des marqueurs ajoutés dans `cas_test_RL.py`.
+- BLOC COMMUN `reseau_Q` : paramètre optionnel `env` de `action_gloutonne` (option « sans revisite », utilisée au module 5) ; comportement inchangé sans lui.
+- `outils/verifier_test_DQN.py` : contrôles a à f (re-mesure de chaque architecture DQN avec le code du professeur).
+
+**Temps :** `test_model_DQN.py` 3,0 min ; `verifier_test_DQN.py` ≈ 25 s.
+
+**Résultats (sortie réelle, modèle du module 3, inférence du cahier des charges) :**
+- DQN : SSL moyen **−18,35 dB** (médian −17,61), écart moyen 3,19 dB (médian 1,10), 40 % à < 0,5 dB, optimum exact 27 %, 78 évaluations.
+- Même nombre d'évaluations : aléatoire −15,06 dB, glouton −14,35 dB. Budget B = 168 : aléatoire −16,68, glouton −16,97. Optimum : −21,54.
+- DQN meilleur que le glouton (même budget) dans 92 cas, égal 2, moins bon 6. 19 cas sous −20 dB (l'optimum : 37 cas).
+- G conservé à 0,0004 dB près ; 0,68 s par cas. Cas du cours : DQN `[7,10,10,1,0]` −17,05 dB, optimum `[7,6,6,6,3]` −17,12 dB.
+- Contrôles : 6/6 PASS ; blocs communs identiques.
+
+**Observations :**
+- Les 15 cas à l'optimum le plus profond (θ0 proche de 0°/180°) font la moitié de l'écart total (161 dB sur 319).
+  Cas 40 : DQN `[8,9,6,1,0]` −25,28 dB, optimum `[9,9,6,0,0]` −51,62 dB à UN déplacement. L'agent boucle au lieu d'explorer.
+- Diagnostic préalable (même modèle, autres départs) : masque à l'inférence −18,97 dB ; masque + « sans revisite » **−19,98 dB** (66 % à < 0,5 dB, 167 évaluations).
+  → priorités du module 5 : masque, sans revisite, puis entraînement avec ces options.
+- Avec peu d'évaluations (78), le glouton est pire que l'aléatoire : il dépense ≈ 20 évaluations par pas.
