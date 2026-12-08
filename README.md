@@ -26,7 +26,8 @@ DQN-Antennes/
 │   ├── cas_test_RL.py         ← cas de test + optimum exact par recherche exhaustive
 │   ├── DQN_training.py        ← entraînement de l'agent DQN
 │   └── test_model_DQN.py      ← évaluation de l'agent face aux références
-└── outils/                ← vérifications pour le développement (non livrées)
+├── outils/                ← vérifications pour le développement (non livrées) + preparer_livraison.py
+└── livraison/             ← dossier et zip à envoyer au professeur (construits, non versionnés)
 ```
 
 ## Installation (Windows, PowerShell)
@@ -40,8 +41,6 @@ python -m venv .venv
 ```
 
 ## Comment lancer
-*(À compléter au fil des modules.)*
-
 Depuis le dossier `livrable/`, dans l'ordre :
 ```powershell
 cd livrable
@@ -58,3 +57,11 @@ Vérifications de développement (dossier `outils/`) :
 .\.venv\Scripts\python.exe outils\verifier_entrainement_DQN.py  # contrôle de l'entraînement DQN (≈ 25 s)
 .\.venv\Scripts\python.exe outils\verifier_test_DQN.py      # contrôle de l'évaluation : re-mesure des architectures du DQN (≈ 25 s)
 ```
+
+## Préparer la livraison (zip pour le professeur)
+Après les 3 scripts de `livrable/` :
+```powershell
+.\.venv\Scripts\python.exe outils\preparer_livraison.py   # → livraison\DQN-Antennes_livrable.zip
+```
+Le zip contient un seul dossier `livrable/` : les 3 scripts, les sorties de `cas_test_RL.py` et le modèle entraîné (`dqn_model.pth`,
+`dqn_config.json`). `python test_model_DQN.py` y redonne directement nos résultats ; les 3 scripts peuvent aussi être relancés dans l'ordre.

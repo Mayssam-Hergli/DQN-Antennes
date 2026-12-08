@@ -24,3 +24,7 @@ resultats*.txt
 .DS_Store
 Thumbs.db
 .claude/settings.local.json
+
+# Livraison (dossier et zip construits par outils/preparer_livraison.py) et sorties console
+livraison/
+sortie_console_*.txt

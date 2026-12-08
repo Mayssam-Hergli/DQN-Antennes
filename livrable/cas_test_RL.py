@@ -4,6 +4,8 @@ import random
 import time
 from scipy.signal import find_peaks
 from scipy.io import savemat
+import sys
+sys.stdout.reconfigure(encoding='utf-8')   # accents et symboles (→, ✅) affichés sans erreur, même si la sortie est redirigée (fichier, IDE)
 
 ### Affichage visuel de démarcation (alternative à l'effacement console)
 def clear_console():

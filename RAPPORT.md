@@ -2,7 +2,6 @@
 
 INSAT, année 2026/2027 — encadrant : Pr. Naoufel Ismail.
 Ce rapport résume **tout le travail fait**, les essais qui ont marché, ceux qui n'ont pas marché, et le résultat final.
-Les détails de chaque fichier sont dans `EXPLICATIONS.md`, l'historique jour par jour dans `JOURNAL.md`.
 
 ---
 
@@ -150,7 +149,7 @@ La graine 46 est retenue sur la **validation** ; c'est aussi la graine par défa
 | Module 5 (R = 8, masque + sans revisite + cache commun) | −19,87 dB | 57 % |
 | **Final (R = 16, meilleure de 4 graines)** | **−20,72 dB** | **67 %** |
 
-Contrôles : blocs communs identiques ; `verifier_env` 8/8, `verifier_cas_test` 5/5, `verifier_entrainement_DQN` 7/7 (score de validation
+Contrôles internes (scripts de développement, non livrés) : blocs communs identiques ; `verifier_env` 8/8, `verifier_cas_test` 5/5, `verifier_entrainement_DQN` 7/7 (score de validation
 recalculé à l'identique : −21,2289 dB), `verifier_test_DQN` 6/6 (chaque architecture re-mesurée avec le code du professeur, écart 0).
 
 ---
@@ -160,18 +159,14 @@ recalculé à l'identique : −21,2289 dB), `verifier_test_DQN` 6/6 (chaque arch
 - **Les optimums très profonds** (θ0 proche de 0° ou 180°, jusqu'à −51,6 dB) restent les cas les plus difficiles : ce sont des « aiguilles »
   dans l'espace des architectures, et ils pèsent lourd dans la moyenne.
 - **Variance d'un entraînement à l'autre** : on y répond en gardant la meilleure de plusieurs graines sur la validation.
-- **CLAUDE.md §5** indique encore « R = 8 départs » : à mettre à jour (R = 16, masque, sans revisite, cache commun) — l'outil de
-  développement n'avait pas le droit de modifier ce fichier.
 - Pistes : plus de graines ; un état enrichi (meilleur SSL vu) ; un budget plus grand si le professeur l'accepte.
 
 ---
 
 ## 8. Comment reproduire
 
-```powershell
-cd livrable
-..\.venv\Scripts\python.exe cas_test_RL.py      # cas de test + optimum exhaustif + références (≈ 12 min)
-..\.venv\Scripts\python.exe DQN_training.py     # entraînement (GPU si disponible)
-..\.venv\Scripts\python.exe test_model_DQN.py   # évaluation, tableau, figures
-```
-Contrôles : `outils\verifier_env.py`, `verifier_blocs_communs.py`, `verifier_cas_test.py`, `verifier_entrainement_DQN.py`, `verifier_test_DQN.py`.
+Depuis le dossier `livrable/` :
+- **voir notre résultat** : `python test_model_DQN.py` (≈ 2 à 5 min, rejoue notre modèle entraîné `dqn_model.pth` → −20,72 dB) ;
+- **tout refaire dans l'ordre** : `cas_test_RL.py` (≈ 15 min), `DQN_training.py` (≈ 25 min sur CPU), `test_model_DQN.py` (≈ 2 min).
+  Ré-entraîné sur CPU, le modèle est un peu différent (calculs en virgule flottante) : mesuré à **−20,39 dB** au test ;
+  ré-entraîné sur notre GPU, on retrouve exactement −20,72 dB.

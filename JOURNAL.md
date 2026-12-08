@@ -157,3 +157,16 @@ Les machines se sont mises en veille deux fois pendant les essais (sauts d'horlo
 328 mesures, 0,36 s par cas. Même budget : aléatoire −17,37, glouton −17,46. B = 336 : aléatoire −17,72, glouton −17,71.
 Meilleur que le glouton 68, égal 28, moins bon 4. Pire écart 16,20 dB (cas 75).
 Contrôles : blocs identiques, env 8/8, cas_test 5/5, entraînement 7/7, test 6/6.
+
+## Module 6 — Livraison au professeur (2026-12-08)
+**Fait :**
+- `outils/preparer_livraison.py` → `livraison/DQN-Antennes_livrable.zip` (0,12 Mo) : un seul dossier `livrable/` (3 scripts + sorties de
+  `cas_test_RL.py` + `dqn_model.pth` + `dqn_config.json`). Version simplifiée à la demande de l'équipe (d'abord : LISEZMOI, rapport,
+  `code/` + `nos_resultats/` ; jugé trop chargé → LISEZMOI.md supprimé).
+- Bogue trouvé : sortie redirigée sous Windows (cp1252) → `UnicodeEncodeError` sur « → » au premier `print`. Corrigé par
+  `sys.stdout.reconfigure(encoding='utf-8')` dans les 3 scripts (+2 lignes : les cartes du code d'EXPLICATIONS sont décalées de 2).
+- Paquet testé : zip décompressé dans un dossier vide → `test_model_DQN.py` : **−20,72 dB**, architectures et SSL identiques aux nôtres
+  (seule la ligne « temps » diffère). Ce test a trouvé un fichier manquant (`cas_test_references.npy`), corrigé.
+- Reproductibilité de l'entraînement : ré-entraînement GPU → exactement le même modèle (validation −21,23, test −20,72) ;
+  ré-entraînement **CPU** : 25,6 min, validation −21,14 (ép. 2000), test **−20,39 dB** (écart moyen 1,15, optimum exact 66 %).
+- `RAPPORT.md` : remarque interne sur CLAUDE.md retirée, « Comment reproduire » mis à jour.

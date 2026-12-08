@@ -804,3 +804,53 @@ Durées : `cas_test_RL.py` 14,7 min ; `DQN_training.py` ≈ 21 min sur GPU ; `te
 2. **Pourquoi pas encore plus de départs ?** — Plus de départs = plus de mesures ; à la limite on refait la recherche exhaustive. 336 mesures, c'est ≈ 7,6 % de l'espace.
 3. **Le choix de la graine, n'est-ce pas de la triche ?** — Non : le choix est fait sur la validation (graine 47), jamais sur les cas de test, qui n'ont été joués qu'une fois.
 4. **Pourquoi avoir supprimé Double DQN ?** — Mesuré : −17,90 dB contre −19,69 dB sans, sur 100 problèmes. Aucune raison de le garder.
+
+---
+
+## Module 6 : la livraison au professeur
+
+### À quoi sert ce module
+Il prépare le zip que le professeur lance sur sa machine : un seul dossier `livrable/`, comme dans le dépôt, avec les 3 scripts et de quoi
+lancer l'évaluation tout de suite (cas de test, modèle entraîné). `python test_model_DQN.py` y redonne nos résultats (−20,72 dB).
+
+### Ce qui change
+| Fichier | Changement |
+|---|---|
+| `outils/preparer_livraison.py` | Nouveau : construit `livraison/DQN-Antennes_livrable.zip`. |
+| `livrable/*.py` (les 3 scripts) | 2 lignes ajoutées après les imports : `sys.stdout.reconfigure(encoding='utf-8')`. **Les numéros de ligne des « Cartes du code » ci-dessus sont donc décalés de 2** (+2 après les imports). |
+| `RAPPORT.md` | Plus de remarque interne ; section « Comment reproduire » mise à jour. |
+| `README.md`, `.gitignore` | Section « Préparer la livraison » ; `livraison/` et `sortie_console_*.txt` non versionnés. |
+
+### Contenu du zip
+`livrable/` : `cas_test_RL.py`, `DQN_training.py`, `test_model_DQN.py` ; les 5 matrices de `cas_test_RL.py` (`.npy` et `.mat`) ;
+`dqn_model.pth` et `dqn_config.json` (notre modèle retenu, graine 46). Rien d'autre (ni `prof/`, ni `outils/`, ni documents internes).
+
+### Carte du code — `outils/preparer_livraison.py`
+| Lignes | Ce que fait cette partie |
+|---|---|
+| 1–8 | Description : contenu du zip et quand le lancer. |
+| 9–23 | Chemins, liste des scripts et des fichiers nécessaires au script 3. |
+| 25–28 | Contrôle : s'il manque un fichier, on s'arrête avec un message clair. |
+| 30–34 | Construction du dossier `livraison/livrable/` à partir de zéro. |
+| 36–40 | Création du zip (le dossier `livrable/` est à la racine de l'archive). |
+| 42–45 | Affichage du contenu et de la taille du zip. |
+
+### Les notions
+- **Reproductibilité** : relancer le même script avec les mêmes graines doit redonner les mêmes chiffres. Vérifié : `test_model_DQN.py` lancé
+  depuis le zip décompressé redonne exactement nos architectures et nos SSL (seul le temps de calcul change) ; un ré-entraînement sur notre
+  GPU a redonné exactement le même modèle (validation −21,23 dB, test −20,72 dB).
+- **Encodage de la console** : sous Windows, quand la sortie d'un script est redirigée (fichier, certains IDE), Python utilise l'encodage
+  cp1252, qui ne connaît pas « → » ni « ✅ » : le script plantait au premier `print`. `sys.stdout.reconfigure(encoding='utf-8')` règle le problème
+  sans rien changer aux calculs.
+
+### Les choix et pourquoi
+- **Modèle entraîné fourni** : l'entraînement dure ≈ 20 min sur GPU (25,6 min sur CPU). Avec `dqn_model.pth` fourni, le professeur voit notre
+  résultat en quelques minutes, et peut quand même tout refaire dans l'ordre.
+- **Zip minimal, organisé comme `livrable/`** : le professeur lance les scripts comme d'habitude, sans document à lire avant.
+- **Paquet testé** : le zip a été décompressé dans un dossier vide et `test_model_DQN.py` lancé depuis ce dossier (sortie : −20,72 dB). Ce test a
+  trouvé un fichier manquant (`cas_test_references.npy`), corrigé avant la livraison.
+
+### Questions probables du professeur
+1. **Si je ré-entraîne, j'obtiens le même score ?** — Sur notre GPU, exactement le même (vérifié : −20,72 dB). Sur CPU, les calculs en virgule flottante diffèrent un peu, le réseau aussi : mesuré à −20,39 dB (validation −21,14 dB), toujours sous −20 dB.
+2. **Pourquoi fournir le modèle déjà entraîné ?** — Pour voir le résultat en quelques minutes ; les 3 scripts relancés dans l'ordre refont tout depuis zéro.
+3. **Le code de calcul du SSL est-il le vôtre ?** — Non : `calcul_AF_performance_metrics` est copié mot pour mot de `test_model_FFNN.py`, dans chaque script.
